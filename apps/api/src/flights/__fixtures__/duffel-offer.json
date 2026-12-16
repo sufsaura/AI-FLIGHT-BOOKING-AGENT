@@ -1,0 +1,29 @@
+{
+  "id": "off_0000AbCdEfTestFixture",
+  "total_amount": "1834.50", "total_currency": "AED",
+  "base_amount": "1500.00", "base_currency": "AED",
+  "tax_amount": "334.50", "tax_currency": "AED",
+  "expires_at": "2027-01-10T10:00:00Z",
+  "passenger_identity_documents_required": true,
+  "passengers": [{ "id": "pas_adult", "type": "adult" }, { "id": "pas_child", "type": null, "age": 8 }, { "id": "pas_inf", "type": null, "age": 1 }],
+  "slices": [{
+    "origin": { "iata_code": "DXB" }, "destination": { "iata_code": "MAA" },
+    "duration": "PT7H25M", "fare_brand_name": "Basic",
+    "segments": [
+      { "marketing_carrier": { "iata_code": "ZZ", "name": "Duffel Airways" }, "marketing_carrier_flight_number": "101",
+        "origin": { "iata_code": "DXB" }, "destination": { "iata_code": "BOM" },
+        "departing_at": "2027-01-20T08:00:00", "arriving_at": "2027-01-20T12:40:00", "duration": "PT3H10M",
+        "aircraft": { "name": "Airbus A320" },
+        "passengers": [{ "passenger_id": "pas_adult", "baggages": [{ "type": "checked", "quantity": 1 }, { "type": "carry_on", "quantity": 1 }] }] },
+      { "marketing_carrier": { "iata_code": "ZZ", "name": "Duffel Airways" }, "marketing_carrier_flight_number": "202",
+        "origin": { "iata_code": "BOM" }, "destination": { "iata_code": "MAA" },
+        "departing_at": "2027-01-20T14:00:00", "arriving_at": "2027-01-20T15:55:00", "duration": null,
+        "aircraft": null,
+        "passengers": [{ "passenger_id": "pas_adult", "baggages": [{ "type": "carry_on", "quantity": 1 }] }] }
+    ]
+  }],
+  "conditions": {
+    "refund_before_departure": { "allowed": false, "penalty_amount": null, "penalty_currency": null },
+    "change_before_departure": { "allowed": true, "penalty_amount": "200.00", "penalty_currency": "AED" }
+  }
+}

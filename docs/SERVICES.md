@@ -9,8 +9,8 @@ Phase 1 runs entirely on a developer machine or CI with local substitutes (right
 | Front end | Next.js 16 (App Router, React 19), Tailwind CSS 4 | AWS ECS on Fargate behind CloudFront | `next dev` |
 | Backend | NestJS 12 modular monolith (HTTP API + worker entrypoint from one codebase) | AWS ECS on Fargate | `nest start` |
 | Database | Amazon RDS for PostgreSQL 16, encrypted with a customer-managed KMS key, automated backups, Multi-AZ before launch | me-central-1 (UAE) | PostgreSQL 16 (Docker or local) |
-| ORM / migrations | Drizzle ORM + SQL migrations committed to the repo | n/a | same |
-| Background jobs | Amazon SQS (standard queue + dead-letter queue) consumed by the worker service; Amazon EventBridge rules for scheduled jobs (reconciliation every 2 minutes, retention purge daily) | me-central-1 | `jobs` table in PostgreSQL polled by the worker (same `JobQueue` interface) |
+| Data access / migrations | node-postgres with parameterised SQL in each module's repository code; plain SQL migrations committed to the repo (changed from Drizzle: fewer moving parts, explicit locking for the booking state machine) | n/a | same |
+| Background jobs | Amazon SQS (standard queue + dead-letter queue) consumed by the worker service; Amazon EventBridge rules for scheduled jobs (reconciliation every 2 minutes, retention purge daily) | me-central-1 | Timer in the API process calls the same worker `tick()` (reconciliation every 5 s, outbox delivery, retention purge) |
 | Authentication | Amazon Cognito user pool (email + password, optional TOTP MFA, hosted UI) for customers; a separate pool for staff with mandatory MFA | me-central-1 | Local dev identity: email-only sign-in that issues a short-lived signed JWT, disabled when `NODE_ENV=production` |
 | Secrets | AWS Secrets Manager (API keys), AWS KMS (data-encryption keys) | me-central-1 | `.env` file (git-ignored) and a local 256-bit key |
 | Passenger data encryption | Envelope encryption: AES-256-GCM per record, data key wrapped by KMS | me-central-1 | AES-256-GCM with a local key |

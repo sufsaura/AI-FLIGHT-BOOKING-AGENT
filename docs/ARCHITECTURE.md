@@ -12,7 +12,7 @@ apps/web  (Next.js)  ──HTTPS──▶  apps/api (NestJS)
                                    ├─ payments       PaymentGateway adapter (simulated | stripe later)
                                    ├─ notifications  outbox → email
                                    ├─ audit          append-only audit log
-                                   └─ database       Drizzle + PostgreSQL, jobs table
+                                   └─ database       PostgreSQL (parameterised SQL), worker tick
 ```
 
 ## Mandatory rules from Decision 001
@@ -29,7 +29,7 @@ apps/web  (Next.js)  ──HTTPS──▶  apps/api (NestJS)
 | --- | --- | --- |
 | `DRAFT` | Offer selected, passengers not complete | `PRICED`, `EXPIRED` |
 | `PRICED` | Offer revalidated with provider; quote locked with expiry; summary shown | `APPROVED`, `PRICED` (re-quote), `EXPIRED` |
-| `APPROVED` | Approval token consumed | `PAYMENT_AUTHORIZED`, `FAILED` |
+| `APPROVED` | Approval token consumed | `PAYMENT_AUTHORIZED`, `FAILED`, `PRICED` (card declined: customer may approve again with another card) |
 | `PAYMENT_AUTHORIZED` | Funds held, not captured | `ORDERING`, `FAILED` |
 | `ORDERING` | Order request sent to provider | `TICKETING_PENDING`, `CONFIRMED`, `ORDER_UNKNOWN`, `FAILED` |
 | `ORDER_UNKNOWN` | Provider timed out or errored ambiguously; must not retry blindly | `TICKETING_PENDING`, `CONFIRMED`, `FAILED`, `MANUAL_REVIEW` |
