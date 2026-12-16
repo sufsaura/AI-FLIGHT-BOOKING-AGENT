@@ -102,3 +102,24 @@ describe('AI assistant', () => {
     }
   });
 });
+
+describe('offline demo assistant', () => {
+  it('drives the same tools: search, narrow to direct, then open a booking', async () => {
+    const { DemoLlmClient } = await import('./demo-llm-client');
+    const h3 = await createHarness({ llm: new DemoLlmClient(() => new Date('2026-12-16T00:00:00Z')) });
+    try {
+      const c = await signIn(h3.app);
+      const a = await c.call('post', '/assistant/messages', { text: 'Dubai to Chennai on 20 January, 1 adult' });
+      expect(a.body.reply).toMatch(/^\[Demo assistant/);
+      expect(a.body.offers.length).toBeGreaterThan(0);
+      expect(a.body.offers[0].offer.slices[0].segments[0].departingAt.startsWith('2027-01-20')).toBe(true);
+      const d = await c.call('post', '/assistant/messages', { conversationId: a.body.conversationId, text: 'only direct flights please' });
+      for (const o of d.body.offers) expect(o.offer.slices[0].segments).toHaveLength(1);
+      const b = await c.call('post', '/assistant/messages', { conversationId: a.body.conversationId, text: 'book option 1' });
+      expect(b.body.bookingId).toBeTruthy();
+      expect((await c.call('get', `/bookings/${b.body.bookingId}`)).body.status).toBe('DRAFT');
+    } finally {
+      await h3.close();
+    }
+  });
+});

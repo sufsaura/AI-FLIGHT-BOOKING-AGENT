@@ -24,6 +24,8 @@ const EnvSchema = z
     ANTHROPIC_API_KEY: z.string().optional(),
     AI_MODEL: z.string().default('claude-opus-5-5'),
     AI_EFFORT: z.enum(['low', 'medium', 'high']).default('medium'),
+    /** Offline keyword-based stand-in for the model (no API spend). Ignored when a key is set. */
+    AI_DEMO_MODE: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
 
     SERVICE_FEE_MINOR: z.coerce.number().int().nonnegative().default(0),
     QUOTE_TTL_SECONDS: z.coerce.number().int().positive().default(15 * 60),
@@ -38,6 +40,9 @@ const EnvSchema = z
     }
     if (env.FLIGHT_PROVIDER === 'duffel' && !env.DUFFEL_ACCESS_TOKEN) {
       ctx.addIssue({ code: 'custom', message: 'FLIGHT_PROVIDER=duffel needs DUFFEL_ACCESS_TOKEN (a duffel_test_ token).' });
+    }
+    if (env.NODE_ENV === 'production' && env.AI_DEMO_MODE) {
+      ctx.addIssue({ code: 'custom', message: 'The demo assistant cannot be used in production.' });
     }
     if (env.NODE_ENV === 'production' && env.AUTH_MODE === 'dev') {
       ctx.addIssue({ code: 'custom', message: 'Development sign-in cannot be used in production.' });
