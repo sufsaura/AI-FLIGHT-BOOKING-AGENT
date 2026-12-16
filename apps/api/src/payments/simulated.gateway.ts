@@ -12,7 +12,7 @@ import type { GatewayResult, PaymentGateway } from './gateway';
  *   sim_card_auth_timeout    authorisation succeeds at the gateway but the response is lost
  *   sim_card_capture_fails   authorises, but every capture attempt errors
  */
-export const SIMULATED_CARDS = ['sim_card_ok', 'sim_card_declined', 'sim_card_3ds_failed', 'sim_card_auth_timeout', 'sim_card_capture_fails'] as const;
+export const SIMULATED_CARDS = ['sim_card_ok', 'sim_card_declined', 'sim_card_3ds_failed', 'sim_card_auth_timeout', 'sim_card_capture_fails', 'sim_card_capture_recovers'] as const;
 
 interface SimPayment {
   id: string;
@@ -55,10 +55,16 @@ export class SimulatedPaymentGateway implements PaymentGateway {
     return result;
   }
 
+  private readonly captureCalls = new Map<string, number>();
+
   async capture(req: { idempotencyKey: string; gatewayPaymentId: string; amount: Money }): Promise<GatewayResult> {
     const p = this.payments.get(req.gatewayPaymentId);
     if (!p) return { outcome: 'error', retriable: false, message: 'No such payment' };
     if (p.token === 'sim_card_capture_fails') return { outcome: 'error', retriable: true, message: 'Gateway error during capture' };
+    // Fails the first 3 capture calls (the in-request attempts), then works on the first automatic retry.
+    if (p.token === 'sim_card_capture_recovers' && (this.captureCalls.set(p.id, (this.captureCalls.get(p.id) ?? 0) + 1).get(p.id) ?? 0) <= 3) {
+      return { outcome: 'error', retriable: true, message: 'Gateway error during capture' };
+    }
     if (p.state === 'captured') return { outcome: 'captured', gatewayPaymentId: p.id };
     if (p.state !== 'authorized') return { outcome: 'error', retriable: false, message: `Cannot capture a ${p.state} payment` };
     if (req.amount.amountMinor > p.amount.amountMinor || req.amount.currency !== p.amount.currency) {

@@ -108,6 +108,37 @@ export class PassengersService {
     };
   }
 
+  /**
+   * Editing after review: the browser never receives contact or passport values, so an edited
+   * passenger may leave them blank together with `existingPassengerId`. Blank sensitive fields are
+   * then taken from that stored passenger (same booking only). Audited.
+   */
+  async mergeKeptFields(bookingId: string, raw: unknown[], actor: string): Promise<unknown[]> {
+    if (!Array.isArray(raw)) return raw;
+    const wanted = raw.some((p) => p && typeof p === 'object' && 'existingPassengerId' in p);
+    if (!wanted) return raw;
+    const rows = await this.db.query<PassengerRow>('SELECT * FROM passengers WHERE booking_id = $1', [bookingId]);
+    const byId = new Map(rows.rows.map((r) => [r.id, r]));
+    let used = 0;
+    const merged = raw.map((p) => {
+      if (!p || typeof p !== 'object') return p;
+      const { existingPassengerId, ...rest } = p as Record<string, unknown>;
+      const row = typeof existingPassengerId === 'string' ? byId.get(existingPassengerId) : undefined;
+      if (!row) return rest;
+      const old = this.decryptRow(row);
+      used++;
+      const blank = (v: unknown) => v === undefined || v === null || v === '';
+      return {
+        ...rest,
+        email: blank(rest.email) ? old.email : rest.email,
+        phoneNumber: blank(rest.phoneNumber) ? old.phoneNumber : rest.phoneNumber,
+        passport: blank(rest.passport) || blank((rest.passport as { number?: string } | undefined)?.number) ? old.passport : rest.passport,
+      };
+    });
+    if (used) await this.audit.record({ actor, action: 'passenger.decrypt', subject: `booking:${bookingId}`, purpose: 'passenger_edit_keep_existing', detail: { count: used } });
+    return merged;
+  }
+
   /** Full plaintext, for provider order creation only. Audited. */
   async decryptForOrder(bookingId: string, actor: string, client: Queryable = this.db.pool): Promise<PassengerInput[]> {
     const rows = await client.query<PassengerRow>('SELECT * FROM passengers WHERE booking_id = $1 ORDER BY position', [bookingId]);
@@ -136,6 +167,7 @@ export class PassengersService {
         title: p.title,
         givenName: p.givenName,
         familyName: p.familyName,
+        gender: p.gender,
         bornOn: p.bornOn,
         emailMasked: maskEmail(p.email),
         phoneMasked: maskTail(p.phoneNumber, 3),

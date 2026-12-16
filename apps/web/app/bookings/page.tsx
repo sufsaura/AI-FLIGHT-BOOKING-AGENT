@@ -15,7 +15,7 @@ function List() {
       .then((r) => setItems(Array.isArray(r) ? r : r.bookings))
       .catch((e) => setError(e instanceof ApiError ? e.message : 'Could not load bookings.'));
   }, []);
-  const upcoming = (items ?? []).filter((b) => ['CONFIRMED', 'TICKETING_PENDING', 'ORDER_UNKNOWN', 'MANUAL_REVIEW'].includes(b.status));
+  const upcoming = (items ?? []).filter((b) => ['CONFIRMED', 'TICKETING_PENDING', 'ORDER_UNKNOWN', 'MANUAL_REVIEW', 'PAYMENT_CAPTURE_PENDING'].includes(b.status));
   const other = (items ?? []).filter((b) => !upcoming.includes(b));
   return (
     <div>
@@ -36,9 +36,9 @@ function List() {
                     <Link href={b.status === 'DRAFT' || b.status === 'PRICED' ? `/book/${b.id}` : `/bookings/${b.id}`} className="card grid items-center gap-3 p-4 hover:border-ink-soft sm:grid-cols-[1fr_auto_auto]">
                       <div>
                         <div className="font-display text-lg font-semibold">{s.origin} → {s.destination}{b.offer.slices.length > 1 ? ' · return' : ''}</div>
-                        <div className="text-sm text-ink-soft">{date(s.segments[0]!.departingAt)} · {b.reference}{b.airlineReference ? ` · PNR ${b.airlineReference}` : ''}</div>
+                        <div className="text-sm text-ink-soft">{date(s.segments[0]!.departingAt)} · {b.reference}{b.airlineReference && b.status === 'CONFIRMED' ? ` · ${b.testMode ? 'test ref' : 'PNR'} ${b.airlineReference}` : ''}</div>
                       </div>
-                      <StatusBadge status={b.status} />
+                      <StatusBadge status={b.status} testMode={b.testMode} />
                       <div className="text-right font-semibold">{money(b.price?.total ?? b.offer.totalAmount)}</div>
                     </Link>
                   </li>

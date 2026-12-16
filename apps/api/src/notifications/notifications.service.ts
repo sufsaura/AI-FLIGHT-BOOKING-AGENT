@@ -35,39 +35,78 @@ export class NotificationsService {
   ) {}
 
   async bookingConfirmed(bookingId: string) {
-    const b = await this.db.one<{ reference: string; customer_id: string; quoted_offer: Offer; total_minor: string; currency: string; provider_booking_ref: string; ticket_numbers: Array<{ number: string }> }>(
-      'SELECT reference, customer_id, quoted_offer, total_minor, currency, provider_booking_ref, ticket_numbers FROM bookings WHERE id = $1',
+    const b = await this.db.one<{ reference: string; customer_id: string; quoted_offer: Offer; total_minor: string; currency: string; provider_booking_ref: string; ticket_numbers: Array<{ number: string }>; test_mode: boolean }>(
+      'SELECT reference, customer_id, quoted_offer, total_minor, currency, provider_booking_ref, ticket_numbers, test_mode FROM bookings WHERE id = $1',
       [bookingId],
     );
     if (!b) return;
     const route = b.quoted_offer.slices.map((s) => `${s.origin} → ${s.destination}`).join(', ');
-    const body = [
-      `Your booking ${b.reference} is confirmed.`,
-      `Route: ${route}`,
-      `Airline reference: ${b.provider_booking_ref}`,
-      `E-ticket numbers: ${(b.ticket_numbers ?? []).map((t) => t.number).join(', ')}`,
-      `Total paid: ${formatMoney({ amountMinor: Number(b.total_minor), currency: b.currency })}`,
-      '',
-      'SANDBOX TEST BOOKING – this is not a real ticket.',
-    ].join('\n');
-    await this.enqueue('booking_confirmed', b.customer_id, bookingId, `Booking confirmed – ${b.reference}`, body);
+    const total = formatMoney({ amountMinor: Number(b.total_minor), currency: b.currency });
+    const tickets = (b.ticket_numbers ?? []).map((t) => t.number).join(', ');
+    const body = b.test_mode
+      ? [
+          `Sandbox booking ${b.reference} completed.`,
+          `Route: ${route}`,
+          `Test booking reference: ${b.provider_booking_ref}`,
+          `Test ticket reference: ${tickets}`,
+          `Simulated payment successful: ${total}`,
+          '',
+          'SANDBOX – No real ticket issued and no money charged. This booking cannot be used to travel.',
+        ]
+      : [`Your booking ${b.reference} is confirmed.`, `Route: ${route}`, `Airline reference: ${b.provider_booking_ref}`, `E-ticket numbers: ${tickets}`, `Total paid: ${total}`];
+    const subject = b.test_mode ? `Sandbox booking completed – ${b.reference} (no real ticket)` : `Booking confirmed – ${b.reference}`;
+    await this.enqueue('booking_confirmed', b.customer_id, bookingId, subject, body.join('\n'));
   }
 
   async bookingFailed(bookingId: string) {
-    const b = await this.db.one<{ reference: string; customer_id: string; failure_reason: string | null }>(
-      'SELECT reference, customer_id, failure_reason FROM bookings WHERE id = $1',
+    const b = await this.db.one<{ reference: string; customer_id: string; failure_reason: string | null; test_mode: boolean }>(
+      'SELECT reference, customer_id, failure_reason, test_mode FROM bookings WHERE id = $1',
       [bookingId],
     );
     if (!b) return;
-    const body = `We could not complete booking ${b.reference}. ${b.failure_reason ?? ''}\nYou have not been charged. Any temporary hold on your card will be released by your bank.\n\nSANDBOX TEST MESSAGE.`;
-    await this.enqueue('booking_failed', b.customer_id, bookingId, `Booking not completed – ${b.reference}`, body);
+    const body = `We could not complete booking ${b.reference}. ${b.failure_reason ?? ''}\nYou have not been charged. Any temporary hold on your card will be released by your bank.${b.test_mode ? '\n\nSANDBOX – no real booking and no money charged.' : ''}`;
+    await this.enqueue('booking_failed', b.customer_id, bookingId, `${b.test_mode ? 'Sandbox booking' : 'Booking'} not completed – ${b.reference}`, body);
+  }
+
+  /** The airline order exists but the payment could not be taken: tell the customer not to rebook. */
+  async bookingOnHold(bookingId: string) {
+    const b = await this.db.one<{ reference: string; customer_id: string; test_mode: boolean }>('SELECT reference, customer_id, test_mode FROM bookings WHERE id = $1', [bookingId]);
+    if (!b) return;
+    const body = [
+      `Your reservation ${b.reference} is held with the airline, but we could not complete the payment yet.`,
+      'Please do not book this trip again. We are retrying automatically and our support team has been notified.',
+      'You will receive another message as soon as it is resolved. Your booking is not complete until then.',
+      b.test_mode ? '\nSANDBOX – simulated payment, no real ticket issued and no money charged.' : '',
+    ].join('\n');
+    await this.enqueue('booking_on_hold', b.customer_id, bookingId, `${b.test_mode ? 'Sandbox reservation' : 'Reservation'} held – payment not completed – ${b.reference}`, body);
+  }
+
+  /** Human escalation to the support mailbox. Contains no passenger personal data. */
+  async supportAlert(bookingId: string, supportEmail: string, headline: string, detail: string) {
+    const b = await this.db.one<{ reference: string; status: string; provider_booking_ref: string | null; test_mode: boolean }>(
+      'SELECT reference, status, provider_booking_ref, test_mode FROM bookings WHERE id = $1',
+      [bookingId],
+    );
+    if (!b) return;
+    const body = [
+      headline,
+      `Booking: ${b.reference} (id ${bookingId})`,
+      `Status: ${b.status}`,
+      `Airline booking reference: ${b.provider_booking_ref ?? 'none'}`,
+      detail,
+      b.test_mode ? 'SANDBOX booking.' : '',
+    ].join('\n');
+    await this.enqueueTo('support_alert', supportEmail, bookingId, `[Support] ${headline} – ${b.reference}`, body);
   }
 
   private async enqueue(kind: string, customerId: string, bookingId: string, subject: string, body: string) {
     const c = await this.db.one<{ email_enc: string }>('SELECT email_enc FROM customers WHERE id = $1', [customerId]);
     if (!c) return;
     // Re-encrypt for the outbox row so its ciphertext is bound to that row.
-    const email = this.cipher.decrypt(c.email_enc, `${customerId}:email`);
+    await this.enqueueTo(kind, this.cipher.decrypt(c.email_enc, `${customerId}:email`), bookingId, subject, body);
+  }
+
+  private async enqueueTo(kind: string, email: string, bookingId: string, subject: string, body: string) {
     const id = randomUUID();
     await this.db.query(
       'INSERT INTO outbox (id, kind, recipient_enc, subject, body, booking_id) VALUES ($1,$2,$3,$4,$5,$6)',

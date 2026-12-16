@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
+import { HttpCode, Body, Controller, Get, Headers, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
 import { z } from 'zod';
 import { CurrentUser } from '../auth/auth.guard';
 import type { AuthUser } from '../auth/auth.service';
@@ -49,8 +49,13 @@ export class BookingsController {
     return this.bookings.quote(user.customerId, id);
   }
 
-  /** The only route that can move money or create an order. Requires the customer's approval token. */
+  /**
+   * The only route that can move money or create an order. Requires the customer's approval token.
+   * Returns 200 whenever the request was processed, with the business result in `outcome`
+   * (including `payment_declined`). 4xx means the request itself was refused. See docs/API_CONTRACT.md.
+   */
   @Post(':id/approve')
+  @HttpCode(200)
   async approve(
     @CurrentUser() user: AuthUser,
     @Param('id', new ParseUUIDPipe()) id: string,

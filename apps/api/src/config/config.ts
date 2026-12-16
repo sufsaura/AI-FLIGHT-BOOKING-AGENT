@@ -31,6 +31,10 @@ const EnvSchema = z
     QUOTE_TTL_SECONDS: z.coerce.number().int().positive().default(15 * 60),
     APPROVAL_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(10 * 60),
     TICKETING_SLA_MINUTES: z.coerce.number().int().positive().default(120),
+    /** Delays between automatic capture retries after an order exists but capture failed. */
+    CAPTURE_RETRY_DELAYS_SECONDS: z.string().default('120,600,1800,7200,21600').transform((v) => v.split(',').map((x) => Number(x.trim())).filter((x) => x > 0)),
+    /** Where support escalations go. Sandbox: a reserved, undeliverable address (log-only sender). */
+    SUPPORT_EMAIL: z.string().email().default('support@sandbox.invalid'),
     PASSENGER_RETENTION_DAYS: z.coerce.number().int().positive().default(30),
   })
   .superRefine((env, ctx) => {

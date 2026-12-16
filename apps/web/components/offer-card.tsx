@@ -3,6 +3,8 @@ import { useState } from 'react';
 import type { Offer } from '@/lib/api';
 import { airlines, date, duration, money, stops, stopsLabel, TAG_LABEL, time } from '@/lib/format';
 
+const dayDiff = (a: string, b: string) => Math.round((Date.parse(b.slice(0, 10)) - Date.parse(a.slice(0, 10))) / 86400000);
+
 export function SliceRow({ slice }: { slice: Offer['slices'][number] }) {
   const first = slice.segments[0]!;
   const last = slice.segments[slice.segments.length - 1]!;
@@ -26,7 +28,10 @@ export function SliceRow({ slice }: { slice: Offer['slices'][number] }) {
         </div>
       </div>
       <div className="text-right">
-        <div className="font-display text-2xl font-semibold">{time(last.arrivingAt)}</div>
+        <div className="font-display text-2xl font-semibold">
+          {time(last.arrivingAt)}
+          {dayDiff(first.departingAt, last.arrivingAt) > 0 && <sup className="ml-0.5 text-xs font-semibold text-gold" title="Arrives the next day (local time)">+{dayDiff(first.departingAt, last.arrivingAt)}</sup>}
+        </div>
         <div className="text-xs font-semibold text-muted">{slice.destination}</div>
       </div>
     </div>
@@ -38,7 +43,7 @@ export function SegmentDetails({ offer }: { offer: Offer }) {
     <div className="space-y-4 text-sm">
       {offer.slices.map((s, si) => (
         <div key={si}>
-          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">{si === 0 ? 'Outbound' : 'Return'} · {date(s.segments[0]!.departingAt)}</p>
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">{si === 0 ? 'Outbound' : 'Return'} · {date(s.segments[0]!.departingAt)} · all times local</p>
           <ol className="space-y-2 border-l border-line pl-4">
             {s.segments.map((g, gi) => (
               <li key={gi}>

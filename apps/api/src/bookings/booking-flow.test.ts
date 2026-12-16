@@ -19,7 +19,7 @@ describe('happy path', () => {
     expect(quote.booking.status).toBe('PRICED');
     expect(quote.booking.price.total.amountMinor).toBe(quote.booking.offer.totalAmount.amountMinor);
     const r = await approve(c, bookingId, token);
-    expect(r.status).toBe(201);
+    expect(r.status).toBe(200);
     expect(r.body.outcome).toBe('confirmed');
     expect(r.body.booking.status).toBe('CONFIRMED');
     expect(r.body.booking.tickets).toHaveLength(1);
@@ -49,10 +49,10 @@ describe('approval token rules', () => {
     const [a, b] = await Promise.all([approve(c, bookingId, token, 'sim_card_ok', key), approve(c, bookingId, token, 'sim_card_ok', key)]);
     const statuses = [a.status, b.status].sort();
     // One request processes; the concurrent duplicate is told it is in progress (or gets the replay).
-    expect(statuses[0]).toBe(201);
-    expect([201, 409]).toContain(statuses[1]);
+    expect(statuses[0]).toBe(200);
+    expect([200, 409]).toContain(statuses[1]);
     const again = await approve(c, bookingId, token, 'sim_card_ok', key);
-    expect(again.status).toBe(201);
+    expect(again.status).toBe(200);
     expect(again.body.booking.status).toBe('CONFIRMED');
     const pay = await h.pool.query('SELECT count(*)::int AS n FROM payments WHERE booking_id = $1', [bookingId]);
     expect(pay.rows[0].n).toBe(1);
@@ -61,7 +61,7 @@ describe('approval token rules', () => {
   it('a token cannot be used twice, even with a new request key', async () => {
     const c = await signIn(h.app);
     const { bookingId, token } = await readyToPay(c);
-    expect((await approve(c, bookingId, token)).status).toBe(201);
+    expect((await approve(c, bookingId, token)).status).toBe(200);
     const second = await approve(c, bookingId, token);
     expect(second.status).toBe(409);
   });
@@ -168,13 +168,68 @@ describe('failure matrix', () => {
     expect(outbox.rows.map((x) => x.kind)).toEqual(['booking_failed']);
   });
 
-  it('capture fails after the order exists: MANUAL_REVIEW, never shown as confirmed', async () => {
+  it('capture fails after the airline order exists: held, customer told not to rebook, support alerted, never shown as booked', async () => {
     const c = await signIn(h.app);
     const { bookingId, token } = await readyToPay(c);
     const r = await approve(c, bookingId, token, 'sim_card_capture_fails');
-    expect(r.body.outcome).toBe('manual_review');
-    expect(r.body.booking.status).toBe('MANUAL_REVIEW');
+    expect(r.status).toBe(200);
+    expect(r.body.outcome).toBe('payment_pending');
+    expect(r.body.message).toMatch(/Do not book again/);
+    expect(r.body.booking.status).toBe('PAYMENT_CAPTURE_PENDING');
+    expect(r.body.booking.statusLabel).not.toMatch(/booking completed|confirmed|payment successful/i);
     expect(r.body.booking.tickets).toEqual([]);
+    expect(r.body.booking.payment.status).toBe('AUTHORIZED');
+    const kinds = async () => (await h.pool.query('SELECT kind FROM outbox WHERE booking_id = $1 ORDER BY created_at', [bookingId])).rows.map((x) => x.kind);
+    expect(await kinds()).toEqual(['booking_on_hold', 'support_alert']);
+
+    // Automatic retries on the schedule (120s, 10m, 30m, 2h, 6h), then a human takes over.
+    const svc = h.app.get(BookingsService);
+    expect(await svc.reconcile(bookingId)).toBe('PAYMENT_CAPTURE_PENDING'); // not due yet
+    let advanced = 0;
+    try {
+      for (const d of [121, 600, 1800, 7200, 21600]) {
+        h.clock.advance(d);
+        advanced += d;
+        await svc.reconcile(bookingId);
+      }
+    } finally {
+      h.clock.advance(-advanced);
+    }
+    const b = await c.call('get', `/bookings/${bookingId}`);
+    expect(b.body.status).toBe('MANUAL_REVIEW');
+    expect(b.body.tickets).toEqual([]);
+    expect(await kinds()).toEqual(['booking_on_hold', 'support_alert', 'support_alert']);
+    const pay = await h.pool.query('SELECT status, capture_attempts FROM payments WHERE booking_id = $1', [bookingId]);
+    expect(pay.rows).toEqual([{ status: 'AUTHORIZED', capture_attempts: 6 }]); // one payment, never voided automatically
+    const orders = await h.pool.query(`SELECT count(*)::int AS n FROM booking_events WHERE booking_id = $1 AND reason = 'order_requested'`, [bookingId]);
+    expect(orders.rows[0].n).toBe(1); // no duplicate airline booking
+  });
+
+  it('capture recovers on an automatic retry: completed, confirmation sent once', async () => {
+    const c = await signIn(h.app);
+    const { bookingId, token } = await readyToPay(c);
+    const r = await approve(c, bookingId, token, 'sim_card_capture_recovers');
+    expect(r.body.booking.status).toBe('PAYMENT_CAPTURE_PENDING');
+    const svc = h.app.get(BookingsService);
+    h.clock.advance(121);
+    try {
+      expect(await svc.reconcile(bookingId)).toBe('CONFIRMED');
+    } finally {
+      h.clock.advance(-121);
+    }
+    const b = await c.call('get', `/bookings/${bookingId}`);
+    expect(b.body.payment.status).toBe('CAPTURED');
+    expect(b.body.tickets).toHaveLength(1);
+    const kinds = (await h.pool.query('SELECT kind FROM outbox WHERE booking_id = $1 ORDER BY created_at', [bookingId])).rows.map((x) => x.kind);
+    expect(kinds).toEqual(['booking_on_hold', 'support_alert', 'booking_confirmed']);
+  });
+
+  it('a declined card is a processed request: HTTP 200 with outcome payment_declined', async () => {
+    const c = await signIn(h.app);
+    const { bookingId, token } = await readyToPay(c);
+    const r = await approve(c, bookingId, token, 'sim_card_declined');
+    expect(r.status).toBe(200);
+    expect(r.body.outcome).toBe('payment_declined');
   });
 });
 

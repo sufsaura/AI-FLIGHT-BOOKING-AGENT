@@ -19,6 +19,8 @@ interface PaymentRow extends Record<string, unknown> {
   status: string;
   amount_minor: string;
   currency: string;
+  capture_attempts?: number;
+  next_capture_at?: Date | null;
 }
 
 /**
@@ -79,6 +81,15 @@ export class PaymentsService {
     }
     this.log.error(`capture failed for payment ${paymentId}`);
     return 'failed';
+  }
+
+  /** Record a failed capture and when to try again (null = no more automatic retries). */
+  async scheduleCaptureRetry(paymentId: string, nextAt: Date | null): Promise<number> {
+    const r = await this.db.one<{ capture_attempts: number }>(
+      'UPDATE payments SET capture_attempts = capture_attempts + 1, next_capture_at = $2, updated_at = now() WHERE id = $1 RETURNING capture_attempts',
+      [paymentId, nextAt],
+    );
+    return r?.capture_attempts ?? 0;
   }
 
   /** Release an authorisation. Safe to call repeatedly. */

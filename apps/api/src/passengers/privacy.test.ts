@@ -33,6 +33,34 @@ describe('passenger data privacy', () => {
     expect(JSON.stringify(b.body)).not.toContain(TEST_PASSENGER.email);
   });
 
+  it('editing after review keeps the stored passport and contact details without sending them to the browser', async () => {
+    const c = await signIn(h.app);
+    const { bookingId } = await readyToPay(c);
+    const before = (await c.call('get', `/bookings/${bookingId}`)).body.passengers[0];
+    expect(before.gender).toBe('f');
+    const { id, emailMasked, phoneMasked, passportMasked, passportExpiresOn, ...safe } = before;
+    const r = await c.call('put', `/bookings/${bookingId}/passengers`, {
+      passengers: [{ ...safe, givenName: 'Testina', title: 'ms', existingPassengerId: id, email: '', phoneNumber: '', passport: undefined }],
+    });
+    expect(r.status).toBe(200);
+    const after = r.body.passengers[0];
+    expect(after.givenName).toBe('TESTINA');
+    expect([after.passportMasked, after.emailMasked, after.phoneMasked]).toEqual([passportMasked, emailMasked, phoneMasked]);
+    expect(after.passportExpiresOn).toBe(passportExpiresOn);
+    expect(r.body.status).toBe('DRAFT'); // the old approval no longer applies
+  });
+
+  it('cannot borrow passport or contact details from another booking', async () => {
+    const owner = await signIn(h.app);
+    const a = await readyToPay(owner);
+    const other = (await owner.call('get', `/bookings/${a.bookingId}`)).body.passengers[0].id;
+    const b = await readyToPay(owner);
+    const r = await owner.call('put', `/bookings/${b.bookingId}/passengers`, {
+      passengers: [{ type: 'adult', title: 'mr', givenName: 'X', familyName: 'Y', gender: 'm', bornOn: '1990-01-01', existingPassengerId: other }],
+    });
+    expect(r.status).toBe(422);
+  });
+
   it('audits every decryption for order creation', async () => {
     const rows = await h.pool.query(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'passenger.decrypt' AND purpose = 'provider_order_creation'`);
     expect(rows.rows[0].n).toBeGreaterThan(0);

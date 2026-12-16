@@ -8,13 +8,28 @@ import { ErrorNote, InfoNote, PageTitle } from '@/components/ui';
 import { api, ApiError, type ApproveResult, type BookingView, type PassengerInput, type QuoteResult, newIdempotencyKey } from '@/lib/api';
 import { money, PAX_LABEL } from '@/lib/format';
 
-type PaxForm = { type: PassengerInput['type']; title: string; givenName: string; familyName: string; gender: string; bornOn: string; email: string; phoneNumber: string; passportNumber: string; passportCountry: string; passportExpiry: string };
+type PaxForm = {
+  type: PassengerInput['type']; title: string; givenName: string; familyName: string; gender: string; bornOn: string; email: string; phoneNumber: string;
+  passportNumber: string; passportCountry: string; passportExpiry: string;
+  /** Set when editing a saved passenger: blank sensitive fields keep their stored (encrypted) values. */
+  existingId?: string; kept?: { email: string; phone: string; passport: string | null };
+};
+
+function fromSaved(p: BookingView['passengers'][number]): PaxForm {
+  return {
+    type: p.type, title: p.title, givenName: p.givenName, familyName: p.familyName, gender: p.gender, bornOn: p.bornOn,
+    email: '', phoneNumber: '', passportNumber: '', passportCountry: '', passportExpiry: '',
+    existingId: p.id, kept: { email: p.emailMasked, phone: p.phoneMasked, passport: p.passportMasked },
+  };
+}
+const formFor = (v: BookingView) => (v.passengers.length === v.passengersRequired.length ? v.passengers.map(fromSaved) : v.passengersRequired.map(empty));
 
 const TEST_CARDS = [
   { token: 'sim_card_ok', label: 'Test card · approves', hint: 'Booking completes' },
   { token: 'sim_card_declined', label: 'Test card · declined', hint: 'Bank says no; nothing booked' },
   { token: 'sim_card_auth_timeout', label: 'Test card · slow bank', hint: 'Gateway times out, then recovers' },
-  { token: 'sim_card_capture_fails', label: 'Test card · capture fails', hint: 'Goes to support review' },
+  { token: 'sim_card_capture_fails', label: 'Test card · capture fails', hint: 'Reservation held, payment retried, support alerted' },
+  { token: 'sim_card_capture_recovers', label: 'Test card · capture recovers', hint: 'Capture fails once, succeeds on automatic retry' },
 ];
 
 // Fictitious sample identities for the sandbox. Never real people or documents.
@@ -58,8 +73,8 @@ function Book() {
     api<BookingView>('GET', `/bookings/${id}`)
       .then(async (v) => {
         setB(v);
-        if (v.status === 'DRAFT') setPax(v.passengersRequired.map(empty));
-        else if (v.status === 'PRICED') { setPax(v.passengersRequired.map(empty)); await doQuote().catch(() => setStep('passengers')); }
+        if (v.status === 'DRAFT') setPax(formFor(v));
+        else if (v.status === 'PRICED') { setPax(formFor(v)); await doQuote().catch(() => setStep('passengers')); }
         else router.replace(`/bookings/${id}`);
       })
       .catch((e) => setError(e instanceof ApiError ? e.message : 'Could not load this booking.'));
@@ -70,10 +85,14 @@ function Book() {
     if (!b) return;
     setBusy(true); setError(null); setProblems({});
     try {
-      const passengers = pax.map((p) => ({
-        type: p.type, title: p.title, givenName: p.givenName, familyName: p.familyName, gender: p.gender, bornOn: p.bornOn, email: p.email, phoneNumber: p.phoneNumber.replace(/\s/g, ''),
-        ...(b.offer.passengerIdentityDocumentsRequired || p.passportNumber ? { passport: { number: p.passportNumber.toUpperCase(), issuingCountry: p.passportCountry.toUpperCase(), expiresOn: p.passportExpiry } } : {}),
-      }));
+      const passengers = pax.map((p) => {
+        const keepPassport = !!p.existingId && !p.passportNumber;
+        return {
+          type: p.type, title: p.title, givenName: p.givenName, familyName: p.familyName, gender: p.gender, bornOn: p.bornOn, email: p.email, phoneNumber: p.phoneNumber.replace(/\s/g, ''),
+          ...(p.existingId ? { existingPassengerId: p.existingId } : {}),
+          ...(!keepPassport && (b.offer.passengerIdentityDocumentsRequired || p.passportNumber) ? { passport: { number: p.passportNumber.toUpperCase(), issuingCountry: p.passportCountry.toUpperCase(), expiresOn: p.passportExpiry } } : {}),
+        };
+      });
       await api('PUT', `/bookings/${id}/passengers`, { passengers });
       await doQuote();
       window.scrollTo({ top: 0 });
@@ -153,13 +172,14 @@ function Book() {
                 <label className="sm:col-span-3"><span className="label">Surname</span><input aria-label={`Passenger ${i + 1} surname`} className="field" value={p.familyName} onChange={(e) => upd(i, 'familyName', e.target.value)} autoComplete="off" /></label>
                 <label className="sm:col-span-2"><span className="label">Date of birth</span><input aria-label={`Passenger ${i + 1} date of birth`} type="date" className="field" value={p.bornOn} onChange={(e) => upd(i, 'bornOn', e.target.value)} /></label>
                 <label className="sm:col-span-1"><span className="label">Gender</span><select className="field" value={p.gender} onChange={(e) => upd(i, 'gender', e.target.value)}><option value="m">M</option><option value="f">F</option></select></label>
-                <label className="sm:col-span-3"><span className="label">Email</span><input aria-label={`Passenger ${i + 1} email`} type="email" className="field" value={p.email} onChange={(e) => upd(i, 'email', e.target.value)} autoComplete="off" /></label>
-                <label className="sm:col-span-2"><span className="label">Mobile</span><input aria-label={`Passenger ${i + 1} mobile`} className="field" placeholder="+971501234567" value={p.phoneNumber} onChange={(e) => upd(i, 'phoneNumber', e.target.value)} autoComplete="off" /></label>
-                <label className="sm:col-span-2"><span className="label">Passport number</span><input aria-label={`Passenger ${i + 1} passport number`} className="field uppercase" value={p.passportNumber} onChange={(e) => upd(i, 'passportNumber', e.target.value)} autoComplete="off" /></label>
+                <label className="sm:col-span-3"><span className="label">Email</span><input aria-label={`Passenger ${i + 1} email`} type="email" className="field" placeholder={p.kept ? `Unchanged (${p.kept.email})` : ''} value={p.email} onChange={(e) => upd(i, 'email', e.target.value)} autoComplete="off" /></label>
+                <label className="sm:col-span-2"><span className="label">Mobile</span><input aria-label={`Passenger ${i + 1} mobile`} className="field" placeholder={p.kept ? `Unchanged (${p.kept.phone})` : '+971501234567'} value={p.phoneNumber} onChange={(e) => upd(i, 'phoneNumber', e.target.value)} autoComplete="off" /></label>
+                <label className="sm:col-span-2"><span className="label">Passport number</span><input aria-label={`Passenger ${i + 1} passport number`} className="field uppercase" placeholder={p.kept?.passport ? `Unchanged (${p.kept.passport})` : ''} value={p.passportNumber} onChange={(e) => upd(i, 'passportNumber', e.target.value)} autoComplete="off" /></label>
                 <label className="sm:col-span-1"><span className="label">Issued by</span><input aria-label={`Passenger ${i + 1} passport country`} maxLength={2} className="field uppercase" value={p.passportCountry} onChange={(e) => upd(i, 'passportCountry', e.target.value)} /></label>
                 <label className="sm:col-span-1"><span className="label">Expires</span><input aria-label={`Passenger ${i + 1} passport expiry`} type="date" className="field" value={p.passportExpiry} onChange={(e) => upd(i, 'passportExpiry', e.target.value)} /></label>
               </fieldset>
             ))}
+            {pax.some((p) => p.existingId) && <p className="text-xs text-ink-soft" data-testid="edit-hint">Fields marked “Unchanged” keep the details you entered before. To change a passport, type the full passport number, country and expiry again.</p>}
             <p className="text-xs text-muted">Passport, email and phone are encrypted when saved and shown masked afterwards. They are deleted 30 days after your trip.</p>
             <button className="btn-primary" disabled={busy}>{busy ? 'Checking price with the airline…' : 'Continue to review'}</button>
           </form>
@@ -172,7 +192,7 @@ function Book() {
             )}
             <section className="card p-5"><h2 className="mb-4 font-display text-lg font-semibold">Flights</h2><SegmentDetails offer={b.offer} /></section>
             <section className="card p-5">
-              <div className="mb-3 flex items-center justify-between"><h2 className="font-display text-lg font-semibold">Passengers</h2><button className="text-sm underline" onClick={() => setStep('passengers')}>Edit</button></div>
+              <div className="mb-3 flex items-center justify-between"><h2 className="font-display text-lg font-semibold">Passengers</h2><button className="text-sm underline" onClick={() => { setPax(formFor(b)); setStep('passengers'); }}>Edit</button></div>
               <ul className="divide-y divide-line text-sm" data-testid="review-passengers">
                 {b.passengers.map((p) => (
                   <li key={p.id} className="grid gap-1 py-2 sm:grid-cols-3">
@@ -195,12 +215,12 @@ function Book() {
               </div>
               <label className="flex items-start gap-3 rounded-xl bg-paper p-3 text-sm">
                 <input type="checkbox" aria-label="I approve" checked={agree} onChange={(e) => setAgree(e.target.checked)} className="mt-1" />
-                <span>I confirm the passenger names match their passports, I accept the fare rules (<i>{b.offer.conditions.summary}</i>), and I approve a charge of <b>{money(b.price?.total)}</b>.</span>
+                <span>I confirm the passenger names match their passports, I accept the fare rules (<i>{b.offer.conditions.summary}</i>), and I approve a {b.testMode ? 'simulated ' : ''}charge of <b>{money(b.price?.total)}</b>{b.testMode ? ' (sandbox: no money will be charged)' : ''}.</span>
               </label>
               <button className="btn-gold w-full !py-3 text-base" disabled={!agree || busy} onClick={approve} data-testid="approve-button">
-                {busy ? 'Confirming with the airline…' : `Approve and pay ${money(b.price?.total)}`}
+                {busy ? 'Confirming…' : b.testMode ? `Approve simulated payment of ${money(b.price?.total)}` : `Approve and pay ${money(b.price?.total)}`}
               </button>
-              <p className="text-center text-xs text-muted">Price held until {quote.booking.quoteExpiresAt ? new Date(quote.booking.quoteExpiresAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '—'}. Your card is only charged once the airline confirms.</p>
+              <p className="text-center text-xs text-muted">Price held until {quote.booking.quoteExpiresAt ? new Date(quote.booking.quoteExpiresAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '—'}. {b.testMode ? 'Sandbox: simulated payment only, no real ticket is issued.' : 'Your card is only charged once the airline confirms.'}</p>
             </section>
           </div>
         )}

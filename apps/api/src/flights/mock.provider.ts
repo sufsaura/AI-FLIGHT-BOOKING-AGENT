@@ -1,3 +1,4 @@
+import { arrivalLocal } from './airport-timezones';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Offer, Segment, SearchRequest, Slice, Money } from '@afb/shared';
 import { ProviderError } from '../common/errors';
@@ -179,7 +180,7 @@ export class MockFlightProvider implements FlightProvider {
         origin,
         destination,
         departingAt: departLocal,
-        arrivingAt: addMinutes(departLocal, directMinutes),
+        arrivingAt: arrivalLocal(departLocal, origin, destination, directMinutes),
         durationMinutes: directMinutes,
         aircraft: 'Test Aircraft 320',
       };
@@ -196,11 +197,11 @@ export class MockFlightProvider implements FlightProvider {
       origin,
       destination: hub,
       departingAt: departLocal,
-      arrivingAt: addMinutes(departLocal, leg1),
+      arrivingAt: arrivalLocal(departLocal, origin, hub, leg1),
       durationMinutes: leg1,
       aircraft: 'Test Aircraft 320',
     };
-    const s2Start = addMinutes(s1.arrivingAt, layover);
+    const s2Start = addMinutes(s1.arrivingAt, layover); // layover is local time at the hub
     const s2: Segment = {
       marketingCarrier: airline.code,
       marketingCarrierName: airline.name,
@@ -208,7 +209,7 @@ export class MockFlightProvider implements FlightProvider {
       origin: hub,
       destination,
       departingAt: s2Start,
-      arrivingAt: addMinutes(s2Start, leg2),
+      arrivingAt: arrivalLocal(s2Start, hub, destination, leg2),
       durationMinutes: leg2,
       aircraft: 'Test Aircraft 321',
     };

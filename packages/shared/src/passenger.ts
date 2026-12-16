@@ -35,6 +35,7 @@ export interface MaskedPassenger {
   title: string;
   givenName: string; // shown in full: the customer must verify spelling
   familyName: string;
+  gender: 'm' | 'f';
   bornOn: string; // shown only to the booking owner, who must verify it
   emailMasked: string;
   phoneMasked: string;

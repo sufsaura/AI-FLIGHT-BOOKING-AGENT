@@ -7,7 +7,7 @@ import {
   type Offer,
   type PassengerInput,
   sameMoney,
-  STATUS_LABEL,
+  statusLabel,
   TERMINAL_STATUSES,
 } from '@afb/shared';
 import { DB, Database } from '../database/db';
@@ -51,7 +51,7 @@ export interface QuoteResult {
 
 export interface ApproveResult {
   booking: BookingView;
-  outcome: 'confirmed' | 'ticketing_pending' | 'checking' | 'payment_declined' | 'failed' | 'manual_review';
+  outcome: 'confirmed' | 'ticketing_pending' | 'checking' | 'payment_declined' | 'failed' | 'manual_review' | 'payment_pending';
   message: string;
 }
 
@@ -120,7 +120,8 @@ export class BookingsService {
       throw conflict('BOOKING_LOCKED', 'Passenger details cannot be changed once payment has started.');
     }
     const offer = b.quoted_offer ?? (await this.flights.getStoredOffer(b.offer_id));
-    const parsed = this.passengers.validate(raw, {
+    const merged = await this.passengers.mergeKeptFields(bookingId, raw, actorFor(customerId));
+    const parsed = this.passengers.validate(merged, {
       firstDepartureDate: b.first_departure_date ?? offer.slices[0]!.segments[0]!.departingAt.slice(0, 10),
       lastTravelDate: b.last_travel_date ?? offer.slices[0]!.segments[0]!.departingAt.slice(0, 10),
       passportRequired: offer.passengerIdentityDocumentsRequired,
@@ -282,17 +283,43 @@ export class BookingsService {
     }
     const capture = await this.payments.capture(paymentId);
     const set = { provider_order_id: order.providerOrderId, provider_booking_ref: order.bookingReference, ticket_numbers: order.tickets };
+    const sandbox = b.test_mode;
     if (capture !== 'captured') {
-      await this.repo.transition(bookingId, from, 'MANUAL_REVIEW', { actor: 'system:payments', reason: 'capture_failed_after_order', set });
-      return { outcome: 'manual_review', message: 'Your seats are reserved but we could not complete the payment. Our support team will contact you.' };
+      // The airline holds the order (possibly already ticketed) but the money was not taken.
+      // Never show success, never rebook, never auto-cancel: retry capture, tell the customer, alert support.
+      await this.repo.transition(bookingId, from, 'PAYMENT_CAPTURE_PENDING', { actor: 'system:payments', reason: 'capture_failed_after_order', set });
+      const delays = this.config.CAPTURE_RETRY_DELAYS_SECONDS;
+      await this.payments.scheduleCaptureRetry(paymentId, delays.length ? addSeconds(this.clock.now(), delays[0]!) : null);
+      await this.notifications.bookingOnHold(bookingId);
+      await this.notifications.supportAlert(bookingId, this.config.SUPPORT_EMAIL, 'Payment capture failed after airline order', `Automatic capture retries scheduled: ${delays.length}. Do not cancel or rebook without checking the airline order.`);
+      return {
+        outcome: 'payment_pending',
+        message: sandbox
+          ? 'Your sandbox reservation is held, but the simulated payment could not be completed yet. Do not book again – we are retrying and support has been notified. No real ticket issued and no money charged.'
+          : 'Your reservation is held, but we could not complete the payment yet. Do not book again – we are retrying and our support team has been notified.',
+      };
     }
+    return this.afterCapture(bookingId, from, order, set);
+  }
+
+  /** Payment is captured: confirm if ticketed, otherwise wait for tickets. */
+  private async afterCapture(bookingId: string, from: BookingStatus, order: ProviderOrder, set: Record<string, unknown>): Promise<Pick<ApproveResult, 'outcome' | 'message'>> {
+    const sandbox = (await this.repo.get(bookingId)).test_mode;
     if (isFullyTicketed(order)) {
       await this.repo.transition(bookingId, from, 'CONFIRMED', { actor: 'system:orders', reason: 'ticketed', set });
       await this.notifications.bookingConfirmed(bookingId);
-      return { outcome: 'confirmed', message: 'Your booking is confirmed and ticketed.' };
+      return {
+        outcome: 'confirmed',
+        message: sandbox ? 'Sandbox booking completed. Simulated payment successful. No real ticket issued and no money charged.' : 'Your booking is confirmed and ticketed.',
+      };
     }
     await this.repo.transition(bookingId, from, 'TICKETING_PENDING', { actor: 'system:orders', reason: 'awaiting_tickets', set });
-    return { outcome: 'ticketing_pending', message: 'The airline has accepted your booking. We are waiting for ticket numbers and will email you as soon as they are issued.' };
+    return {
+      outcome: 'ticketing_pending',
+      message: sandbox
+        ? 'Sandbox booking created. Waiting for the test ticket reference. No real ticket issued and no money charged.'
+        : 'The airline has accepted your booking. We are waiting for ticket numbers and will email you as soon as they are issued.',
+    };
   }
 
   private async failAndRelease(bookingId: string, from: BookingStatus, paymentId: string, reason: string, customerReason: string) {
@@ -340,6 +367,30 @@ export class BookingsService {
           }
           break;
         }
+        case 'PAYMENT_CAPTURE_PENDING': {
+          if (!payment || !payment.next_capture_at || payment.next_capture_at.getTime() > this.clock.now().getTime()) break;
+          const result = await this.payments.capture(payment.id);
+          if (result === 'captured') {
+            await this.payments.scheduleCaptureRetry(payment.id, null);
+            const order = b.provider_order_id ? await this.provider.getOrder(b.provider_order_id) : null;
+            if (order) {
+              await this.afterCapture(bookingId, 'PAYMENT_CAPTURE_PENDING', order, { ticket_numbers: order.tickets, provider_booking_ref: order.bookingReference });
+            } else {
+              await this.repo.transition(bookingId, 'PAYMENT_CAPTURE_PENDING', 'MANUAL_REVIEW', { actor: 'system:reconcile', reason: 'captured_but_order_missing' });
+              await this.notifications.supportAlert(bookingId, this.config.SUPPORT_EMAIL, 'Payment captured but airline order not found', 'Action required: check the airline order and refund if needed.');
+            }
+            break;
+          }
+          const delays = this.config.CAPTURE_RETRY_DELAYS_SECONDS;
+          const done = (payment.capture_attempts ?? 0); // attempts already recorded before this one
+          const nextDelay = delays[done];
+          const attempts = await this.payments.scheduleCaptureRetry(payment.id, nextDelay ? addSeconds(this.clock.now(), nextDelay) : null);
+          if (!nextDelay) {
+            await this.repo.transition(bookingId, 'PAYMENT_CAPTURE_PENDING', 'MANUAL_REVIEW', { actor: 'system:reconcile', reason: 'capture_retries_exhausted', detail: { attempts } });
+            await this.notifications.supportAlert(bookingId, this.config.SUPPORT_EMAIL, 'ACTION REQUIRED: capture still failing after all retries', `Capture attempts recorded: ${attempts}. Decide with the founder's policy whether to keep or cancel the airline order.`);
+          }
+          break;
+        }
         case 'APPROVED':
         case 'PAYMENT_AUTHORIZED': {
           // Process crashed between steps before any order was requested: release and fail.
@@ -369,7 +420,7 @@ export class BookingsService {
   }
 
   async reconcileAll(): Promise<number> {
-    const stale = await this.repo.findStale(['ORDERING', 'ORDER_UNKNOWN', 'TICKETING_PENDING', 'APPROVED', 'PAYMENT_AUTHORIZED', 'DRAFT', 'PRICED'], 30);
+    const stale = await this.repo.findStale(['ORDERING', 'ORDER_UNKNOWN', 'TICKETING_PENDING', 'PAYMENT_CAPTURE_PENDING', 'APPROVED', 'PAYMENT_AUTHORIZED', 'DRAFT', 'PRICED'], 30);
     for (const b of stale) await this.reconcile(b.id);
     await this.payments.resolveUnknown();
     return stale.length;
@@ -391,7 +442,7 @@ export class BookingsService {
       id: b.id,
       reference: b.reference,
       status: b.status,
-      statusLabel: STATUS_LABEL[b.status],
+      statusLabel: statusLabel(b.status, b.test_mode),
       isFinal: TERMINAL_STATUSES.includes(b.status),
       testMode: b.test_mode,
       offer,
