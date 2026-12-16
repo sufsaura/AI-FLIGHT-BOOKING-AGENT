@@ -128,8 +128,10 @@ The full output, including each test name, is in `test-output.txt`. The 45 API t
 4. Reconciliation waits until a booking has been idle for 30 seconds, so "checking" states take about 35 to 45 seconds to clear.
 5. The demo scenario switch applies to every booking in the sandbox, which is why B1 shows a double price rise.
 6. "Edit" during review and retyping are clunky on mobile. The UI was checked at desktop width only.
-7. Live Claude and live Duffel test mode have not been exercised: there is no key and no account.
-8. "Safar" is a placeholder brand.
+7. The simulated payment gateway keeps its authorizations in memory. During this review I restarted the API while one booking was in "checking". When its 10-minute window ended, the gateway no longer knew the hold and could not void it, so the booking went to "Support is reviewing" instead of claiming the money was released. That is the safe outcome, and a real gateway keeps its own records. The clean run in B6c/B6d was recorded without a restart.
+8. Live Claude and live Duffel test mode have not been exercised: there is no key and no account.
+9. Cosmetic: some status messages run two sentences together without a full stop (visible in B6d).
+10. "Safar" is a placeholder brand.
 
 ### 4.6 Security concerns still outstanding (none are critical for the sandbox)
 - **Chat transcripts are never deleted.** They are redacted, but they can still hold names and travel dates. This should be added to the retention plan (5.5).
