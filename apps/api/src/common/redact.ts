@@ -16,7 +16,7 @@ const LOCAL_PHONE = /\b0\d{8,10}\b/g;
 // Passport-like: 1–2 letters followed by 6–9 digits (e.g. Indian "K1234567", UK 9 digits after a letter).
 const PASSPORT = /\b[A-Z]{1,2}\d{6,9}\b/gi;
 const PASSPORT_KEYWORD = /\b(passport(?:\s*(?:no|number|#))?)\s*[:#]?\s*([A-Z0-9]{5,20})\b/gi;
-const DOB_KEYWORD = /\b(born(?:\s+on)?|date of birth|dob|birthday)\s*[:#]?\s*([0-9]{1,4}[\/.\-][0-9]{1,2}[\/.\-][0-9]{1,4})/gi;
+const DOB_KEYWORD = /\b(born(?:\s+on)?|date of birth|dob|birthday)\s*[:#]?\s*([0-9]{1,4}[/.-][0-9]{1,2}[/.-][0-9]{1,4})/gi;
 
 function luhnValid(digits: string): boolean {
   let sum = 0;

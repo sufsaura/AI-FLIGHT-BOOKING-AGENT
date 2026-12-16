@@ -28,6 +28,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @afb/shared build
       - run: pnpm typecheck
+      - run: pnpm lint
       - run: pnpm --filter @afb/shared test
       - run: pnpm --filter @afb/api test
       - run: pnpm --filter @afb/api build

@@ -23,7 +23,7 @@ export async function migrate(databaseUrl: string, log: (m: string) => void = co
         log(`applied ${file}`);
       } catch (err) {
         await client.query('ROLLBACK');
-        throw new Error(`Migration ${file} failed: ${(err as Error).message}`);
+        throw new Error(`Migration ${file} failed: ${(err as Error).message}`, { cause: err });
       } finally {
         client.release();
       }

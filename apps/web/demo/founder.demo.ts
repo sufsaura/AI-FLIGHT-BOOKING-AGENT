@@ -128,7 +128,7 @@ test('B4. airline rejects the order: payment hold released, booking failed', asy
   await scenario(page, 'order_rejected');
   await approve(page);
   await expect(page.getByTestId('status-badge')).toHaveAttribute('data-status', 'FAILED');
-  await expect(page.getByText(/voided/)).toBeVisible();
+  await expect(page.getByTestId('payment-status')).toContainText(/hold released/);
   await shot(page, 'B4-airline-rejected-payment-voided');
 });
 
@@ -174,10 +174,38 @@ test('B7. delayed ticket issuance: ticket pending, then issued', async ({ page }
   await shot(page, 'B7b-ticket-issued');
 });
 
-test('B8. capture fails after airline confirmation: support review, not shown as confirmed', async ({ page }) => {
+test('B8. capture fails after the airline order and ticket exist: held, customer told, support alerted, then support review', async ({ page }) => {
   await signIn(page, 'capture');
   await toReview(page);
   await approve(page, /Test card · capture fails/);
-  await expect(page.getByTestId('status-badge')).toHaveAttribute('data-status', 'MANUAL_REVIEW');
-  await shot(page, 'B8-capture-failed-manual-review');
+  await expect(page.getByTestId('status-badge')).toHaveAttribute('data-status', 'PAYMENT_CAPTURE_PENDING');
+  await expect(page.getByTestId('e-ticket')).toHaveCount(0);
+  await shot(page, 'B8-capture-failed-reservation-held');
+  // Demo API runs with CAPTURE_RETRY_DELAYS_SECONDS=20,20: two automatic retries, then a human.
+  await expect(page.getByTestId('status-badge')).toHaveAttribute('data-status', 'MANUAL_REVIEW', { timeout: 150_000 });
+  await shot(page, 'B8b-capture-retries-exhausted-support-review');
+  writeFileSync('/tmp/capture-booking.txt', page.url());
+});
+
+test('B8c. capture fails once, automatic retry succeeds: sandbox booking completed', async ({ page }) => {
+  await signIn(page, 'capturerecover');
+  await toReview(page);
+  await approve(page, /Test card · capture recovers/);
+  await expect(page.getByTestId('status-badge')).toHaveAttribute('data-status', 'PAYMENT_CAPTURE_PENDING');
+  await expect(page.getByTestId('status-badge')).toHaveAttribute('data-status', 'CONFIRMED', { timeout: 120_000 });
+  await shot(page, 'B8c-capture-recovered-completed');
+});
+
+test('C1. edit passengers after review: stored passport and contact details are kept', async ({ page }) => {
+  await signIn(page, 'edit');
+  await toReview(page);
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await expect(page.getByTestId('edit-hint')).toBeVisible();
+  await expect(page.getByLabel('Passenger 1 surname')).toHaveValue('SANDBOXOVA');
+  await page.getByLabel('Passenger 1 given names').fill('Testina');
+  await shot(page, 'C1-edit-passenger-prefilled');
+  await page.getByRole('button', { name: 'Continue to review' }).click();
+  await expect(page.getByTestId('review-passengers')).toContainText('TESTINA');
+  await expect(page.getByTestId('review-passengers')).toContainText(/T•+60/);
+  await shot(page, 'C1b-edited-passenger-review');
 });
