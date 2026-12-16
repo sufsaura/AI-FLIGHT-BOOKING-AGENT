@@ -322,7 +322,9 @@ export class BookingsService {
           const order = await this.provider.findOrderForBooking({ bookingId, familyNames: names });
           if (order) {
             await this.handleOrder(bookingId, from, order, payment!.id);
-          } else if (ageSeconds > 10 * 60 || b.status === 'ORDERING') {
+          } else if (b.status === 'ORDER_UNKNOWN' && ageSeconds > 10 * 60) {
+            // A stale ORDERING booking was just moved to ORDER_UNKNOWN above, which restarts the
+            // 10-minute window: the airline may still be processing it, so never release early.
             // No order after the provider's processing window: it was not created. Release the money.
             await this.failAndRelease(bookingId, from, payment!.id, 'order_not_found_after_timeout', 'The airline did not confirm this booking.');
           }

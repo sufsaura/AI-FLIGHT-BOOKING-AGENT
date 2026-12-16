@@ -208,6 +208,22 @@ describe('reconciliation', () => {
     expect(b.body.payment.status).toBe('VOIDED');
   });
 
+  it('a stale ORDERING booking (crash mid-order) is never released before the full 10-minute window', async () => {
+    const c = await signIn(h.app);
+    const { bookingId, token, providerOfferId } = await readyToPay(c);
+    h.provider.setScenario(providerOfferId, 'order_timeout_not_created');
+    await approve(c, bookingId, token);
+    await h.pool.query(`UPDATE bookings SET status = 'ORDERING' WHERE id = $1`, [bookingId]); // simulate a crash mid-request
+    h.clock.advance(3 * 60);
+    try {
+      expect(await svc().reconcile(bookingId)).toBe('ORDER_UNKNOWN');
+      h.clock.advance(11 * 60);
+      expect(await svc().reconcile(bookingId)).toBe('FAILED');
+    } finally {
+      h.clock.advance(-14 * 60);
+    }
+  });
+
   it('ticketing delayed → TICKETING_PENDING → CONFIRMED once tickets appear', async () => {
     const c = await signIn(h.app);
     const { bookingId, token, providerOfferId } = await readyToPay(c);
