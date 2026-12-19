@@ -12,7 +12,7 @@ apps/web  (Next.js)  ──HTTPS──▶  apps/api (NestJS)
                                    ├─ payments       PaymentGateway adapter (simulated | stripe later)
                                    ├─ notifications  outbox → email
                                    ├─ audit          append-only audit log
-                                   └─ database       Drizzle + PostgreSQL, jobs table
+                                   └─ database       PostgreSQL (parameterised SQL), worker tick
 ```
 
 ## Mandatory rules from Decision 001
@@ -29,11 +29,12 @@ apps/web  (Next.js)  ──HTTPS──▶  apps/api (NestJS)
 | --- | --- | --- |
 | `DRAFT` | Offer selected, passengers not complete | `PRICED`, `EXPIRED` |
 | `PRICED` | Offer revalidated with provider; quote locked with expiry; summary shown | `APPROVED`, `PRICED` (re-quote), `EXPIRED` |
-| `APPROVED` | Approval token consumed | `PAYMENT_AUTHORIZED`, `FAILED` |
+| `APPROVED` | Approval token consumed | `PAYMENT_AUTHORIZED`, `FAILED`, `PRICED` (card declined: customer may approve again with another card) |
 | `PAYMENT_AUTHORIZED` | Funds held, not captured | `ORDERING`, `FAILED` |
-| `ORDERING` | Order request sent to provider | `TICKETING_PENDING`, `CONFIRMED`, `ORDER_UNKNOWN`, `FAILED` |
-| `ORDER_UNKNOWN` | Provider timed out or errored ambiguously; must not retry blindly | `TICKETING_PENDING`, `CONFIRMED`, `FAILED`, `MANUAL_REVIEW` |
+| `ORDERING` | Order request sent to provider | `TICKETING_PENDING`, `CONFIRMED`, `ORDER_UNKNOWN`, `FAILED`, `PAYMENT_CAPTURE_PENDING`, `MANUAL_REVIEW` |
+| `ORDER_UNKNOWN` | Provider timed out or errored ambiguously; must not retry blindly | `TICKETING_PENDING`, `CONFIRMED`, `FAILED`, `MANUAL_REVIEW`, `PAYMENT_CAPTURE_PENDING` |
 | `TICKETING_PENDING` | Order exists, ticket numbers not yet issued | `CONFIRMED`, `MANUAL_REVIEW` |
+| `PAYMENT_CAPTURE_PENDING` | Order exists (may be ticketed) but capture failed; capture retried automatically, customer told not to rebook, support alerted | `CONFIRMED`, `TICKETING_PENDING`, `MANUAL_REVIEW` |
 | `CONFIRMED` | Order confirmed, every passenger ticketed, payment captured | terminal |
 | `FAILED` | No order exists; authorisation voided | terminal |
 | `MANUAL_REVIEW` | Money and order disagree; staff must act | terminal for automation |
@@ -52,7 +53,7 @@ The customer is shown "Booking confirmed" only in `CONFIRMED`.
 | Order creation fails cleanly | Void authorisation → `FAILED` |
 | Order creation times out / 5xx | `ORDER_UNKNOWN`; reconciliation looks up the order by our booking reference (stored in provider metadata) before anything else; never re-submits automatically |
 | Order exists but tickets missing | `TICKETING_PENDING`; reconciliation polls; after the SLA (default 2 hours) → `MANUAL_REVIEW` |
-| Capture fails after order confirmed | Retry capture with same idempotency key; still failing → `MANUAL_REVIEW` (staff decide to cancel order or re-collect) |
+| Capture fails after order confirmed | `PAYMENT_CAPTURE_PENDING`: customer on-hold notice + support alert; capture retried on a schedule (2 min, 10 min, 30 min, 2 h, 6 h, same idempotency key); success → `CONFIRMED`; still failing → `MANUAL_REVIEW` with an action-required support alert. Never auto-cancelled: keep-or-cancel policy is a founder decision |
 | Worker crash mid-flow | All steps are resumable from persisted state; reconciliation picks up stale non-terminal bookings |
 | Authorisation about to expire | Reconciliation voids authorisations older than the hold window that never reached an order |
 

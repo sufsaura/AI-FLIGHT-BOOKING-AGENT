@@ -16,7 +16,7 @@ Change from the original roadmap: Decision 004 asks for the complete simulated b
 | --- | --- | --- | --- |
 | 1.1 | Repo and tooling | pnpm monorepo, TypeScript strict, ESLint, Vitest, CI workflow, docker-compose Postgres | CI green |
 | 1.2 | Shared domain | `packages/shared`: zod schemas for trip request, offer, passengers, money, booking status | Types used by api and web |
-| 1.3 | Database | Drizzle schema + migrations: customers, conversations, messages, offers, bookings, booking_events, passengers (encrypted), payments, approval_tokens, idempotency_keys, audit_log, outbox, jobs | Migrations apply on empty DB |
+| 1.3 | Database | SQL migrations: customers, conversations, messages, offers, bookings, booking_events, passengers (encrypted), payments, approval_tokens, idempotency_keys, audit_log, outbox | Migrations apply on empty DB |
 | 1.4 | Auth | Dev identity provider (email sign-in → JWT), guards, roles (customer, staff); Cognito verifier stub | Protected routes enforce ownership |
 | 1.5 | Flight provider adapter | Interface, `MockFlightProvider` (deterministic test inventory incl. DXB–MAA), `DuffelFlightProvider` (test mode), contract tests | Contract tests pass for mock |
 | 1.6 | Passenger vault | AES-256-GCM field encryption, masking, validation rules, audit on decrypt, retention purge job | Unit tests incl. tamper detection |

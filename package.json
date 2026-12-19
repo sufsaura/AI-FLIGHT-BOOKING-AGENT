@@ -1,0 +1,30 @@
+{
+  "name": "ai-flight-booking-agent",
+  "private": true,
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "dev:api": "pnpm --filter @afb/api dev",
+    "dev:web": "pnpm --filter @afb/web dev",
+    "db:migrate": "pnpm --filter @afb/api db:migrate",
+    "lint": "eslint . --max-warnings=0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@swc/core"
+    ]
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@next/eslint-plugin-next": "16.5.2",
+    "eslint": "10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "typescript-eslint": "8.76.0"
+  }
+}
