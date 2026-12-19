@@ -10,10 +10,10 @@ const TONE: Record<string, string> = {
   EXPIRED: 'bg-line text-ink-soft',
   CANCELLED: 'bg-line text-ink-soft',
 };
-const SHORT: Record<string, string> = {
+export const SHORT: Record<string, string> = {
   DRAFT: 'Passenger details needed', PRICED: 'Awaiting your approval', APPROVED: 'Processing', PAYMENT_AUTHORIZED: 'Processing',
-  ORDERING: 'Booking with airline', TICKETING_PENDING: 'Ticket being issued', ORDER_UNKNOWN: 'Checking with airline', PAYMENT_CAPTURE_PENDING: 'Payment not completed',
-  CONFIRMED: 'Confirmed', FAILED: 'Not booked', MANUAL_REVIEW: 'Support is reviewing', EXPIRED: 'Expired', CANCELLED: 'Cancelled',
+  ORDERING: 'Booking in progress', TICKETING_PENDING: 'Waiting for references', ORDER_UNKNOWN: 'Checking with airline', PAYMENT_CAPTURE_PENDING: 'Payment not completed',
+  CONFIRMED: 'Confirmed', FAILED: 'Not completed', MANUAL_REVIEW: 'Support is handling it', EXPIRED: 'Expired', CANCELLED: 'Cancelled',
 };
 
 export function StatusBadge({ status, testMode = true }: { status: BookingStatus; testMode?: boolean }) {

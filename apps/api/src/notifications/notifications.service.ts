@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { formatMoney, type Offer } from '@afb/shared';
+import { formatMoney, type Offer, SANDBOX_COMPLETED_TEXT } from '@afb/shared';
 import { DB, Database } from '../database/db';
 import { FIELD_CIPHER, type FieldCipher } from '../crypto/field-cipher';
 
@@ -45,13 +45,14 @@ export class NotificationsService {
     const tickets = (b.ticket_numbers ?? []).map((t) => t.number).join(', ');
     const body = b.test_mode
       ? [
-          `Sandbox booking ${b.reference} completed.`,
+          SANDBOX_COMPLETED_TEXT,
+          `Booking reference: ${b.reference}`,
           `Route: ${route}`,
           `Test booking reference: ${b.provider_booking_ref}`,
           `Test ticket reference: ${tickets}`,
           `Simulated payment successful: ${total}`,
           '',
-          'SANDBOX – No real ticket issued and no money charged. This booking cannot be used to travel.',
+          'This is a sandbox booking. It is not an airline ticket and cannot be used to travel.',
         ]
       : [`Your booking ${b.reference} is confirmed.`, `Route: ${route}`, `Airline reference: ${b.provider_booking_ref}`, `E-ticket numbers: ${tickets}`, `Total paid: ${total}`];
     const subject = b.test_mode ? `Sandbox booking completed – ${b.reference} (no real ticket)` : `Booking confirmed – ${b.reference}`;

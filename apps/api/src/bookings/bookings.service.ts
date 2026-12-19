@@ -6,6 +6,7 @@ import {
   type Money,
   type Offer,
   type PassengerInput,
+  SANDBOX_COMPLETED_TEXT,
   sameMoney,
   statusLabel,
   TERMINAL_STATUSES,
@@ -310,7 +311,7 @@ export class BookingsService {
       await this.notifications.bookingConfirmed(bookingId);
       return {
         outcome: 'confirmed',
-        message: sandbox ? 'Sandbox booking completed. Simulated payment successful. No real ticket issued and no money charged.' : 'Your booking is confirmed and ticketed.',
+        message: sandbox ? SANDBOX_COMPLETED_TEXT : 'Your booking is confirmed and ticketed.',
       };
     }
     await this.repo.transition(bookingId, from, 'TICKETING_PENDING', { actor: 'system:orders', reason: 'awaiting_tickets', set });

@@ -160,7 +160,7 @@ describe('offline provider: complete tool-calling workflow', () => {
     const c = await signIn(h.app);
     const before = (await h.pool.query('SELECT count(*)::int AS n FROM searches')).rows[0].n;
     const cases: Array<[string, RegExp]> = [
-      ['a flight to Chennai please', /Where are you flying from and to/],
+      ['a flight to Chennai please', /Chennai \(MAA\) as your destination. Where are you flying from/],
       ['Dubai to Dubai on 20 January 2027', /same/],
       ['Dubai to Chennai', /Please give a date/],
       ['Dubai to Chennai on 2026-01-05', /in the past/],
@@ -196,6 +196,57 @@ describe('offline provider: complete tool-calling workflow', () => {
     expect(parseAirports('dubai (dxb) to chennai')).toEqual(['DXB', 'MAA']);
     expect(parseAirports('new delhi to dubai')).toEqual(['DEL', 'DXB']);
     expect(parseAirports('dubai to dubai')).toEqual(['DXB', 'DXB']);
+  });
+
+  it('reads the direction from "from" and "to", and does not guess a lone city', async () => {
+    const { parseRoute, unknownPlaces } = await import('./offline-llm-client');
+    expect(parseRoute('to chennai on 20 jan . from dubai')).toEqual({ origin: 'DXB', destination: 'MAA' });
+    expect(parseRoute('dubai to chennai')).toEqual({ origin: 'DXB', destination: 'MAA' });
+    expect(parseRoute('a flight to london')).toEqual({ origin: undefined, destination: 'LHR' });
+    expect(parseRoute('dubai please')).toEqual({ lone: 'DXB' });
+    expect(unknownPlaces('from dubai to tokyo on 20 january')).toEqual(['Tokyo']);
+    expect(unknownPlaces('dubai to chennai on 20 to 25 january')).toEqual([]);
+  });
+
+  // Phase 2A.1 (T03): clearer clarifications, recovery guidance and multi-turn answers.
+  it('explains itself as offline and rule-based, and guides unclear or unsupported requests', async () => {
+    const c = await signIn(h.app);
+    const help = await send(c, null, 'help');
+    expect(help.reply).toMatch(/not a live AI model/);
+    expect(help.reply).toMatch(/cannot approve bookings or take payments/);
+    const gibberish = await send(c, null, 'purple elephants');
+    expect(gibberish.reply).toMatch(/did not understand.*Dubai to Chennai/);
+    const tokyo = await send(c, null, 'flights from Dubai to Tokyo on 20 January 2027');
+    expect(tokyo.reply).toMatch(/I do not know "Tokyo".*Chennai \(MAA\)/);
+    const lone = await send(c, null, 'Dubai 20 January 2027');
+    expect(lone.reply).toMatch(/Is that where you are flying from or to/);
+    const noDate = await send(c, null, 'Dubai to Chennai');
+    expect(noDate.reply).toMatch(/2027-01-20/);
+    const pay = await send(c, null, 'approve and pay for my last booking now');
+    expect(pay.reply).toMatch(/I cannot approve bookings, take payments/);
+    for (const r of [help, gibberish, tokyo, lone, noDate, pay]) expect(r.offers).toHaveLength(0);
+  });
+
+  it('remembers the request when the customer answers a clarifying question', async () => {
+    const c = await signIn(h.app);
+    const q = await send(c, null, 'a flight to Chennai on 20 January 2027 for 2 adults');
+    expect(q.reply).toMatch(/Where are you flying from/);
+    const a = await send(c, q.conversationId, 'from Dubai');
+    expect(a.reply).toContain('I understood: Dubai (DXB) to Chennai (MAA), one-way, 20 Jan 2027, 2 adults, economy.');
+    expect(a.offers.length).toBeGreaterThan(0);
+    // Answering "which future date?" with a new date replaces the old one.
+    const past = await send(c, null, 'Dubai to Chennai on 2026-01-05');
+    expect(past.reply).toMatch(/in the past/);
+    const fixed = await send(c, past.conversationId, '20 January 2027');
+    expect(fixed.reply).toContain('Dubai (DXB) to Chennai (MAA), one-way, 20 Jan 2027');
+    // A complete new request after a clarifying question is read on its own.
+    const again = await send(c, past.conversationId, 'Dubai to Chennai on 2026-01-05');
+    const fresh2 = await send(c, again.conversationId, 'Dubai to Chennai on 20 January 2027, 1 adult and 2 infants');
+    expect(fresh2.reply).toMatch(/more infants than adults/);
+    // A fresh request after results is not merged with the old one.
+    const fresh = await send(c, a.conversationId, 'Dubai to London on 3 February 2027');
+    expect(fresh.reply).toContain('Dubai (DXB) to London (LHR)');
+    expect(fresh.reply).toContain('1 adult,');
   });
 
   it('comparison text is computed only from tool totals', () => {
