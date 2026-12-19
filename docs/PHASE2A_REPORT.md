@@ -234,10 +234,10 @@ The 13 screenshots J00 to J14 are in `phase2a-evidence/screens/`. They are mappe
 - All eleven security and reliability checks.
 - Decision A, step 3.
 - Phase 1 regression: API, shared, browser, lint, typecheck and audit.
+- GitHub CI on [PR 2](https://github.com/sufsaura/AI-FLIGHT-BOOKING-AGENT/pull/2): green.
 
 **Completed but not independently verified**
 - The Anthropic adapter's request shape. It is unchanged from Phase 1 and was not called, because calling it costs money.
-- The CI run on GitHub for this branch. It is checked after the push; see the pull request.
 
 **Not completed**
 - Video recording (environment limitation).
