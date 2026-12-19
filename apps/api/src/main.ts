@@ -15,7 +15,7 @@ async function main() {
   // Phase 1: the API process also runs the background worker. Production runs worker.ts separately.
   if (config.WORKER_INTERVAL_MS > 0) app.get(WorkerService).start(config.WORKER_INTERVAL_MS);
   await app.listen(config.PORT);
-  console.log(`API listening on :${config.PORT} (provider=${config.FLIGHT_PROVIDER}, ai=${config.ANTHROPIC_API_KEY ? config.AI_MODEL : 'off'})`);
+  console.log(`API listening on :${config.PORT} (provider=${config.FLIGHT_PROVIDER}, ai=${config.AI_PROVIDER === 'anthropic' ? `anthropic:${config.AI_MODEL} (live, paid)` : config.AI_PROVIDER === 'offline' ? 'offline (no live model, no network)' : 'off'})`);
 }
 
 void main();

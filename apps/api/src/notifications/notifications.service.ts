@@ -81,6 +81,19 @@ export class NotificationsService {
     await this.enqueue('booking_on_hold', b.customer_id, bookingId, `${b.test_mode ? 'Sandbox reservation' : 'Reservation'} held – payment not completed – ${b.reference}`, body);
   }
 
+  /** Decision A: automatic capture retries are exhausted; the booking is now with support. */
+  async paymentNotCompleted(bookingId: string) {
+    const b = await this.db.one<{ reference: string; customer_id: string; test_mode: boolean }>('SELECT reference, customer_id, test_mode FROM bookings WHERE id = $1', [bookingId]);
+    if (!b) return;
+    const body = [
+      `We could not complete the payment for ${b.reference}, and your booking is not complete.`,
+      'Your reservation is still held with the airline. We have not cancelled it and we have not charged any other payment method.',
+      'Our support team will contact you to arrange the next step. Please do not book this trip again.',
+      b.test_mode ? '\nSANDBOX – simulated payment, no real ticket issued and no money charged.' : '',
+    ].join('\n');
+    await this.enqueue('booking_payment_not_completed', b.customer_id, bookingId, `${b.test_mode ? 'Sandbox booking' : 'Booking'} ${b.reference} – payment not completed, support will contact you`, body);
+  }
+
   /** Human escalation to the support mailbox. Contains no passenger personal data. */
   async supportAlert(bookingId: string, supportEmail: string, headline: string, detail: string) {
     const b = await this.db.one<{ reference: string; status: string; provider_booking_ref: string | null; test_mode: boolean }>(

@@ -8,7 +8,7 @@ import { redactPersonalData } from '../common/redact';
 import { FlightsService } from '../flights/flights.service';
 import { BookingsService } from '../bookings/bookings.service';
 import { AuditService } from '../audit/audit.service';
-import { type ChatMessage, type ContentBlock, LLM_CLIENT, type LlmClient } from './llm-client';
+import { type AiProviderInfo, type ChatMessage, type ContentBlock, LLM_CLIENT, type LlmClient } from './llm-client';
 import { ASSISTANT_POLICY, dynamicContext } from './system-prompt';
 import { BookingRefInput, CompareToolInput, detailOffer, OfferIdInput, SearchToolInput, summariseOffer, TOOL_DEFINITIONS } from './tools';
 
@@ -21,6 +21,8 @@ export interface AssistantReply {
   bookingId: string | null;
   redacted: string[];
   aiAvailable: boolean;
+  /** Which provider answered. In offline mode live=false, and the UI says so. */
+  ai: AiProviderInfo;
 }
 
 interface TurnState {
@@ -44,6 +46,10 @@ export class AssistantService {
     private readonly bookings: BookingsService,
     private readonly audit: AuditService,
   ) {}
+
+  providerInfo(): AiProviderInfo & { toolCount: number; tools: string[] } {
+    return { ...this.llm.info, toolCount: TOOL_DEFINITIONS.length, tools: TOOL_DEFINITIONS.map((t) => t.name) };
+  }
 
   async conversationHistory(customerId: string, conversationId: string) {
     await this.assertOwner(customerId, conversationId);
@@ -78,6 +84,7 @@ export class AssistantService {
         bookingId: null,
         redacted,
         aiAvailable: false,
+        ai: this.llm.info,
       };
     }
 
@@ -119,7 +126,7 @@ export class AssistantService {
     }
 
     await this.db.query('UPDATE conversations SET updated_at = now() WHERE id = $1', [convId]);
-    return { conversationId: convId, reply: finalText || 'Here is what I found.', offers: state.offers, searchId: state.searchId, bookingId: state.bookingId, redacted, aiAvailable: true };
+    return { conversationId: convId, reply: finalText || 'Here is what I found.', offers: state.offers, searchId: state.searchId, bookingId: state.bookingId, redacted, aiAvailable: true, ai: this.llm.info };
   }
 
   /** Executes one tool call. Inputs are validated here; the model's arguments are never trusted. */

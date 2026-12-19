@@ -32,16 +32,33 @@ export interface LlmResponse {
   stopReason: 'end_turn' | 'tool_use' | 'max_tokens' | 'refusal' | 'pause_turn' | string;
 }
 
+/** What the customer and the founder are told about the model behind the assistant. */
+export interface AiProviderInfo {
+  id: 'offline' | 'anthropic' | 'none' | 'scripted';
+  /** True only when a real hosted model answers. Offline mode must never claim this. */
+  live: boolean;
+  label: string;
+}
+
+/**
+ * Provider adapter. The assistant service only talks to this interface, so the offline provider,
+ * the scripted test model and (later, once authorized) the Anthropic API are interchangeable.
+ */
 export interface LlmClient {
   readonly configured: boolean;
+  readonly info: AiProviderInfo;
   create(req: LlmRequest): Promise<LlmResponse>;
 }
 
 export const LLM_CLIENT = Symbol('LLM_CLIENT');
 
-/** Claude via the Anthropic API. Needs ANTHROPIC_API_KEY (Sufiyan's approval: this is a paid service). */
+/**
+ * Claude via the Anthropic API. PAID SERVICE: dormant until the founder separately authorizes it.
+ * Only created when AI_PROVIDER=anthropic and AI_LIVE_CALLS_AUTHORIZED=true (see createLlmClient).
+ */
 export class AnthropicLlmClient implements LlmClient {
   readonly configured = true;
+  readonly info: AiProviderInfo = { id: 'anthropic', live: true, label: 'Claude (Anthropic API)' };
   private readonly client: Anthropic;
 
   constructor(
@@ -80,6 +97,7 @@ export class AnthropicLlmClient implements LlmClient {
 /** Used when no API key is configured: the assistant says it is unavailable instead of guessing. */
 export class UnconfiguredLlmClient implements LlmClient {
   readonly configured = false;
+  readonly info: AiProviderInfo = { id: 'none', live: false, label: 'AI assistant switched off' };
   async create(): Promise<LlmResponse> {
     throw new Error('AI model is not configured');
   }
@@ -88,6 +106,7 @@ export class UnconfiguredLlmClient implements LlmClient {
 /** Deterministic model for automated tests: returns queued responses in order. */
 export class ScriptedLlmClient implements LlmClient {
   readonly configured = true;
+  readonly info: AiProviderInfo = { id: 'scripted', live: false, label: 'Scripted test model' };
   readonly requests: LlmRequest[] = [];
   constructor(private readonly script: Array<(req: LlmRequest) => LlmResponse>) {}
   async create(req: LlmRequest): Promise<LlmResponse> {

@@ -37,7 +37,7 @@ jobs:
         run: |
           pnpm --filter @afb/web exec playwright install --with-deps chromium
           createdb -h localhost -U afb afb || true
-          (cd apps/api && AI_DEMO_MODE=true DATABASE_URL=postgres://afb:afb_local_only@localhost:5432/afb node dist/main.js &)
+          (cd apps/api && AI_PROVIDER=offline DATABASE_URL=postgres://afb:afb_local_only@localhost:5432/afb node dist/main.js &)
           (cd apps/web && pnpm start &)
           npx wait-on -t 60000 http://localhost:4000/api/health http://localhost:3000
           cd apps/web && PW_CHANNEL=chromium pnpm e2e

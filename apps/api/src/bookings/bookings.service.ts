@@ -386,8 +386,17 @@ export class BookingsService {
           const nextDelay = delays[done];
           const attempts = await this.payments.scheduleCaptureRetry(payment.id, nextDelay ? addSeconds(this.clock.now(), nextDelay) : null);
           if (!nextDelay) {
-            await this.repo.transition(bookingId, 'PAYMENT_CAPTURE_PENDING', 'MANUAL_REVIEW', { actor: 'system:reconcile', reason: 'capture_retries_exhausted', detail: { attempts } });
-            await this.notifications.supportAlert(bookingId, this.config.SUPPORT_EMAIL, 'ACTION REQUIRED: capture still failing after all retries', `Capture attempts recorded: ${attempts}. Decide with the founder's policy whether to keep or cancel the airline order.`);
+            // Founder Decision A (19 Dec 2026): keep the airline order, MANUAL_REVIEW, tell the customer
+            // payment has not completed, alert support. No automatic cancellation and no automatic
+            // attempt with another payment method; support handles it under airline/provider rules.
+            await this.repo.transition(bookingId, 'PAYMENT_CAPTURE_PENDING', 'MANUAL_REVIEW', {
+              actor: 'system:reconcile',
+              reason: 'capture_retries_exhausted',
+              detail: { attempts },
+              set: { failure_reason: 'Payment has not completed. Your reservation is still held with the airline; our support team will contact you. Please do not book again.' },
+            });
+            await this.notifications.paymentNotCompleted(bookingId);
+            await this.notifications.supportAlert(bookingId, this.config.SUPPORT_EMAIL, 'ACTION REQUIRED: capture still failing after all retries', `Capture attempts recorded: ${attempts}. Policy (Decision A): the airline order is kept and has NOT been cancelled, and no other payment method has been tried. Contact the customer; any alternative payment or cancellation is handled by authorised support under the airline and provider rules.`);
           }
           break;
         }

@@ -6,7 +6,7 @@ import { OfferCard } from '@/components/offer-card';
 import { RequireSession } from '@/components/require-session';
 import { SearchForm } from '@/components/search-form';
 import { ErrorNote, InfoNote } from '@/components/ui';
-import { api, ApiError, type AssistantReply, type BookingView } from '@/lib/api';
+import { type AiInfo, type AiStatus, api, ApiError, type AssistantReply, type BookingView } from '@/lib/api';
 
 interface Turn { role: 'user' | 'assistant'; text: string; offers?: AssistantReply['offers']; redacted?: string[]; bookingId?: string | null }
 
@@ -26,6 +26,11 @@ function Chat() {
   const [aiAvailable, setAiAvailable] = useState(true);
   const [booking, setBooking] = useState<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
+  const [ai, setAi] = useState<AiInfo | null>(null);
+
+  useEffect(() => {
+    api<AiStatus>('GET', '/assistant/status').then(setAi, () => setAi(null));
+  }, []);
 
   useEffect(() => {
     void end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -42,6 +47,7 @@ function Chat() {
       const r = await api<AssistantReply>('POST', '/assistant/messages', { conversationId, text: t });
       setConversationId(r.conversationId);
       setAiAvailable(r.aiAvailable);
+      setAi(r.ai);
       setTurns((p) => {
         const copy = [...p];
         if (r.redacted.length) copy[copy.length - 1] = { ...copy[copy.length - 1]!, redacted: r.redacted };
@@ -71,6 +77,12 @@ function Chat() {
       <div className="mb-6">
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-gold">AI assistant</p>
         <h1 className="font-display text-3xl font-semibold tracking-tight">Where would you like to go?</h1>
+        {ai && (
+          <p data-testid="ai-mode" className={`mt-2 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold ${ai.live ? 'border-line text-ink-soft' : 'border-warn/40 bg-warn-soft text-warn'}`}>
+            <span aria-hidden className={`h-2 w-2 rounded-full ${ai.live ? 'bg-ok' : 'bg-warn'}`} />
+            {ai.live ? `AI model: ${ai.label}` : `${ai.label}. Replies come from local rules, not Claude.`}
+          </p>
+        )}
         <p className="mt-1 text-sm text-ink-soft">Ask in your own words. The assistant searches sandbox airline offers and can open a booking for you; only you can approve payment.</p>
       </div>
 

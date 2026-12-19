@@ -23,6 +23,12 @@ export class AssistantController {
     return this.assistant.handle(user.customerId, r.data.conversationId ?? null, r.data.text);
   }
 
+  /** Which model provider is active (offline / anthropic / none) and the tool boundary. */
+  @Get('status')
+  status() {
+    return this.assistant.providerInfo();
+  }
+
   @Get('conversations/:id')
   history(@CurrentUser() user: AuthUser, @Param('id', new ParseUUIDPipe()) id: string) {
     return this.assistant.conversationHistory(user.customerId, id);
