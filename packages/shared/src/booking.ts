@@ -59,6 +59,9 @@ export const STATUS_LABEL: Record<BookingStatus, string> = {
  * Sandbox wording. Test bookings must never read like a real airline booking or a real charge.
  * Used whenever a booking's testMode is true.
  */
+/** Founder-approved wording for a completed sandbox booking (Phase 2A.1, T07). Use it verbatim. */
+export const SANDBOX_COMPLETED_TEXT = 'Sandbox booking completed. Simulated payment successful. No real ticket issued and no money charged.';
+
 export const SANDBOX_STATUS_LABEL: Record<BookingStatus, string> = {
   ...STATUS_LABEL,
   PAYMENT_AUTHORIZED: 'Simulated payment held, creating sandbox booking',
@@ -66,7 +69,7 @@ export const SANDBOX_STATUS_LABEL: Record<BookingStatus, string> = {
   ORDER_UNKNOWN: 'Checking the sandbox booking – do not book again',
   TICKETING_PENDING: 'Sandbox booking created, waiting for test ticket reference',
   PAYMENT_CAPTURE_PENDING: 'Sandbox reservation held – simulated payment not completed. Do not book again; support has been notified',
-  CONFIRMED: 'Sandbox booking completed – simulated payment successful. No real ticket issued and no money charged',
+  CONFIRMED: SANDBOX_COMPLETED_TEXT,
   FAILED: 'Sandbox booking not completed – no money charged',
   MANUAL_REVIEW: 'Our support team is reviewing this sandbox booking – no real ticket issued and no money charged',
 };
