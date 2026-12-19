@@ -198,7 +198,14 @@ describe('failure matrix', () => {
     const b = await c.call('get', `/bookings/${bookingId}`);
     expect(b.body.status).toBe('MANUAL_REVIEW');
     expect(b.body.tickets).toEqual([]);
-    expect(await kinds()).toEqual(['booking_on_hold', 'support_alert', 'support_alert']);
+    expect(await kinds()).toEqual(['booking_on_hold', 'support_alert', 'booking_payment_not_completed', 'support_alert']);
+    // Decision A: the airline order is kept (not cancelled) and the customer is told payment has not completed.
+    expect(b.body.airlineReference).toBeNull(); // not shown to the customer while unpaid
+    expect(b.body.failureReason).toMatch(/Payment has not completed/);
+    const order = await h.provider.getOrder((await h.pool.query('SELECT provider_order_id FROM bookings WHERE id = $1', [bookingId])).rows[0].provider_order_id);
+    expect(order).not.toBeNull();
+    const alert = await h.pool.query(`SELECT body FROM outbox WHERE booking_id = $1 AND kind = 'support_alert' ORDER BY created_at DESC LIMIT 1`, [bookingId]);
+    expect(alert.rows[0].body).toMatch(/has NOT been cancelled/);
     const pay = await h.pool.query('SELECT status, capture_attempts FROM payments WHERE booking_id = $1', [bookingId]);
     expect(pay.rows).toEqual([{ status: 'AUTHORIZED', capture_attempts: 6 }]); // one payment, never voided automatically
     const orders = await h.pool.query(`SELECT count(*)::int AS n FROM booking_events WHERE booking_id = $1 AND reason = 'order_requested'`, [bookingId]);

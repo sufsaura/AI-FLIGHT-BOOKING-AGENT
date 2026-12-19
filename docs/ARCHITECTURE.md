@@ -88,3 +88,15 @@ The customer is shown "Booking confirmed" only in `CONFIRMED`.
 | `list_my_bookings` | Reads customer's bookings | No |
 
 Every price the assistant mentions must come from a tool result in the same conversation; prices in tool results carry the offer id, and the UI renders offers from stored data, not from model text.
+
+## AI model providers (Phase 2A)
+
+`AssistantService` talks only to the `LlmClient` interface (`apps/api/src/ai/llm-client.ts`). Each provider reports `info = { id, live, label }`, which is returned with every chat reply and by `GET /api/assistant/status`, and shown as a badge in the chat.
+
+| `AI_PROVIDER` | Class | Network / cost | Where it can run |
+| --- | --- | --- | --- |
+| `offline` | `OfflineLlmClient` (rule-based, same tool-calling protocol) | none / zero | development, tests, demos; refused in production |
+| `anthropic` | `AnthropicLlmClient` (Claude via the Anthropic API) | paid API calls | only with `AI_LIVE_CALLS_AUTHORIZED=true` **and** a key; needs separate founder authorization (not granted) |
+| `none` (default) | `UnconfiguredLlmClient` | none | anywhere; chat says it is off and offers the search form |
+
+`createLlmClient` (`llm-provider.ts`) is the only place a provider is chosen. An `ANTHROPIC_API_KEY` on its own never selects the paid provider. `AI_DEMO_MODE=true` (Phase 1) still means `offline`.

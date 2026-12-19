@@ -1,6 +1,6 @@
 import { defineConfig } from '@playwright/test';
 
-// Expects the API (with AI_DEMO_MODE=true) on :4000 and the web app on :3000.
+// Expects the API (with AI_PROVIDER=offline) on :4000 and the web app on :3000.
 export default defineConfig({
   testDir: './e2e',
   timeout: 60_000,

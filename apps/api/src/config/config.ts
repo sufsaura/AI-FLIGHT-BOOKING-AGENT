@@ -21,10 +21,20 @@ const EnvSchema = z
     DUFFEL_ACCESS_TOKEN: z.string().optional(),
     PAYMENT_GATEWAY: z.enum(['simulated']).default('simulated'),
 
+    /**
+     * Which model provider drives the assistant:
+     * - offline: local rule-based provider, no network, no cost (development and demos only).
+     * - anthropic: Claude via the Anthropic API. PAID: also needs AI_LIVE_CALLS_AUTHORIZED=true.
+     * - none: assistant switched off; the search form still works.
+     * Defaults to offline when AI_DEMO_MODE=true (Phase 1 setting), otherwise none.
+     */
+    AI_PROVIDER: z.enum(['offline', 'anthropic', 'none']).optional(),
+    /** Explicit founder authorization for paid model calls. A key alone never turns on live calls. */
+    AI_LIVE_CALLS_AUTHORIZED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
     ANTHROPIC_API_KEY: z.string().optional(),
     AI_MODEL: z.string().default('claude-opus-5-5'),
     AI_EFFORT: z.enum(['low', 'medium', 'high']).default('medium'),
-    /** Offline keyword-based stand-in for the model (no API spend). Ignored when a key is set. */
+    /** Phase 1 switch, kept for compatibility: same as AI_PROVIDER=offline. */
     AI_DEMO_MODE: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
 
     SERVICE_FEE_MINOR: z.coerce.number().int().nonnegative().default(0),
@@ -45,8 +55,15 @@ const EnvSchema = z
     if (env.FLIGHT_PROVIDER === 'duffel' && !env.DUFFEL_ACCESS_TOKEN) {
       ctx.addIssue({ code: 'custom', message: 'FLIGHT_PROVIDER=duffel needs DUFFEL_ACCESS_TOKEN (a duffel_test_ token).' });
     }
-    if (env.NODE_ENV === 'production' && env.AI_DEMO_MODE) {
-      ctx.addIssue({ code: 'custom', message: 'The demo assistant cannot be used in production.' });
+    const ai = resolveAiProvider(env);
+    if (env.NODE_ENV === 'production' && ai === 'offline') {
+      ctx.addIssue({ code: 'custom', message: 'The offline assistant cannot be used in production.' });
+    }
+    if (ai === 'anthropic' && !env.AI_LIVE_CALLS_AUTHORIZED) {
+      ctx.addIssue({ code: 'custom', message: 'AI_PROVIDER=anthropic makes paid API calls and needs separate founder authorization (AI_LIVE_CALLS_AUTHORIZED=true). Use AI_PROVIDER=offline.' });
+    }
+    if (ai === 'anthropic' && !env.ANTHROPIC_API_KEY) {
+      ctx.addIssue({ code: 'custom', message: 'AI_PROVIDER=anthropic needs ANTHROPIC_API_KEY.' });
     }
     if (env.NODE_ENV === 'production' && env.AUTH_MODE === 'dev') {
       ctx.addIssue({ code: 'custom', message: 'Development sign-in cannot be used in production.' });
@@ -59,7 +76,14 @@ const EnvSchema = z
     }
   });
 
-export type AppConfig = z.infer<typeof EnvSchema> & { FIELD_ENCRYPTION_KEY: string; APP_SECRET: string };
+export type AiProviderId = 'offline' | 'anthropic' | 'none';
+
+/** One place that decides the provider. An API key on its own never selects the paid provider. */
+export function resolveAiProvider(env: { AI_PROVIDER?: AiProviderId; AI_DEMO_MODE: boolean }): AiProviderId {
+  return env.AI_PROVIDER ?? (env.AI_DEMO_MODE ? 'offline' : 'none');
+}
+
+export type AppConfig = Omit<z.infer<typeof EnvSchema>, 'AI_PROVIDER'> & { FIELD_ENCRYPTION_KEY: string; APP_SECRET: string; AI_PROVIDER: AiProviderId };
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
 
@@ -74,6 +98,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
   return {
     ...parsed.data,
+    AI_PROVIDER: resolveAiProvider(parsed.data),
     FIELD_ENCRYPTION_KEY: parsed.data.FIELD_ENCRYPTION_KEY ?? DEV_FIELD_KEY,
     APP_SECRET: parsed.data.APP_SECRET ?? DEV_APP_SECRET,
   };

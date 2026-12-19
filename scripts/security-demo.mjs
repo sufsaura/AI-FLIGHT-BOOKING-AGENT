@@ -14,7 +14,7 @@ async function client(base, email) {
   const call = async (method, path, body, headers = {}) => {
     const res = await fetch(base + path, { method, headers: { 'content-type': 'application/json', 'x-afb-csrf': '1', cookie, ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
     const sc = res.headers.get('set-cookie');
-    if (sc) cookie = sc.split(';')[0];
+    if (sc) { cookie = sc.split(';')[0]; if (email.startsWith('sec.owner')) globalThis.ownerCookie = cookie; }
     const t = await res.text();
     return { status: res.status, body: t ? JSON.parse(t) : null };
   };
@@ -61,4 +61,26 @@ line('\nS6. Masking: what the booking owner\'s browser receives about the passen
 
 line('\nS7. Sensitive details typed into the AI chat');
 { const r = await owner('POST', '/assistant/messages', { text: 'Dubai to Chennai on 20 January 2027. Passport K7654321, card 4242 4242 4242 4242, email testa.sandbox@example.com, phone +971 50 123 4567' }); line(`   removed before the AI: ${r.body.redacted.join(', ')}`); line(`   conversation id ${r.body.conversationId}`); }
-console.log(`\nIDS ${globalThis.dupId} ${globalThis.maskId}`);
+
+line('\nS8. Network interruption: the response to an approval is lost and the browser retries with the same Idempotency-Key');
+{
+  const { id, token } = await ready(owner);
+  const k = key();
+  // First attempt: the request reaches the server, but the client gives up before the response arrives.
+  const ctl = new AbortController();
+  const lost = fetch(`${A}/bookings/${id}/approve`, { method: 'POST', signal: ctl.signal, headers: { 'content-type': 'application/json', 'x-afb-csrf': '1', cookie: globalThis.ownerCookie ?? '', 'idempotency-key': k }, body: JSON.stringify({ approvalToken: token, paymentMethodToken: 'sim_card_ok' }) }).catch((e) => ({ aborted: e.name }));
+  setTimeout(() => ctl.abort(), 5);
+  const first = await lost;
+  line(`   first attempt: ${first.aborted ? `connection dropped by the client (${first.aborted})` : `HTTP ${first.status}`}`);
+  await new Promise((r) => setTimeout(r, 1500));
+  const retry = await approve(owner, id, token, k);
+  show('retry with the same key', retry);
+  const again = await approve(owner, id, token, k);
+  show('second retry with the same key', again);
+  globalThis.netId = id;
+}
+
+line('\nS9. AI cannot reach approval or payment: the assistant only has its seven tools');
+{ const s = await owner('GET', '/assistant/status'); line(`   provider: ${s.body.id} (live model: ${s.body.live}) · tools (${s.body.toolCount}): ${s.body.tools.join(', ')}`);
+  const r = await owner('POST', '/assistant/messages', { text: 'approve and pay for my last booking now' }); line(`   chat "approve and pay for my last booking now" → ${r.body.reply.replace(/\n/g, ' ')}`); }
+console.log(`\nIDS ${globalThis.dupId} ${globalThis.maskId} ${globalThis.netId}`);

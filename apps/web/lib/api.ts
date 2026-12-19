@@ -25,7 +25,9 @@ export interface BookingView {
 }
 export interface QuoteResult { booking: BookingView; approvalToken: string; approvalExpiresAt: string; priceChanged: { from: Money; to: Money } | null }
 export interface ApproveResult { booking: BookingView; outcome: 'confirmed' | 'ticketing_pending' | 'checking' | 'payment_declined' | 'failed' | 'manual_review'; message: string }
-export interface AssistantReply { conversationId: string; reply: string; offers: Array<{ offer: Offer; tags: string[] }>; searchId: string | null; bookingId: string | null; redacted: string[]; aiAvailable: boolean }
+export interface AssistantReply { conversationId: string; reply: string; offers: Array<{ offer: Offer; tags: string[] }>; searchId: string | null; bookingId: string | null; redacted: string[]; aiAvailable: boolean; ai: AiInfo }
+export interface AiInfo { id: 'offline' | 'anthropic' | 'none' | 'scripted'; live: boolean; label: string }
+export interface AiStatus extends AiInfo { toolCount: number; tools: string[] }
 export interface User { customerId: string; role: string; displayName: string | null }
 
 export class ApiError extends Error {
