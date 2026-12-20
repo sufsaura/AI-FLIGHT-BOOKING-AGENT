@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { formatMoney, type Offer } from '@afb/shared';
+import { formatMoney, type Offer, SANDBOX_COMPLETED_TEXT, SANDBOX_HELD_TEXT } from '@afb/shared';
 import { DB, Database } from '../database/db';
 import { FIELD_CIPHER, type FieldCipher } from '../crypto/field-cipher';
 
@@ -45,13 +45,14 @@ export class NotificationsService {
     const tickets = (b.ticket_numbers ?? []).map((t) => t.number).join(', ');
     const body = b.test_mode
       ? [
-          `Sandbox booking ${b.reference} completed.`,
+          SANDBOX_COMPLETED_TEXT,
+          `Booking reference: ${b.reference}`,
           `Route: ${route}`,
           `Test booking reference: ${b.provider_booking_ref}`,
           `Test ticket reference: ${tickets}`,
           `Simulated payment successful: ${total}`,
           '',
-          'SANDBOX – No real ticket issued and no money charged. This booking cannot be used to travel.',
+          'This is a sandbox booking. It is not an airline ticket and cannot be used to travel.',
         ]
       : [`Your booking ${b.reference} is confirmed.`, `Route: ${route}`, `Airline reference: ${b.provider_booking_ref}`, `E-ticket numbers: ${tickets}`, `Total paid: ${total}`];
     const subject = b.test_mode ? `Sandbox booking completed – ${b.reference} (no real ticket)` : `Booking confirmed – ${b.reference}`;
@@ -64,7 +65,9 @@ export class NotificationsService {
       [bookingId],
     );
     if (!b) return;
-    const body = `We could not complete booking ${b.reference}. ${b.failure_reason ?? ''}\nYou have not been charged. Any temporary hold on your card will be released by your bank.${b.test_mode ? '\n\nSANDBOX – no real booking and no money charged.' : ''}`;
+    const body = b.test_mode
+      ? `We could not complete sandbox test booking ${b.reference}. ${b.failure_reason ?? ''}\nThe simulated payment hold has been released. No real airline reservation was made, no real ticket was issued and no money was charged.`
+      : `We could not complete booking ${b.reference}. ${b.failure_reason ?? ''}\nYou have not been charged. Any temporary hold on your card will be released by your bank.`;
     await this.enqueue('booking_failed', b.customer_id, bookingId, `${b.test_mode ? 'Sandbox booking' : 'Booking'} not completed – ${b.reference}`, body);
   }
 
@@ -72,25 +75,35 @@ export class NotificationsService {
   async bookingOnHold(bookingId: string) {
     const b = await this.db.one<{ reference: string; customer_id: string; test_mode: boolean }>('SELECT reference, customer_id, test_mode FROM bookings WHERE id = $1', [bookingId]);
     if (!b) return;
-    const body = [
-      `Your reservation ${b.reference} is held with the airline, but we could not complete the payment yet.`,
-      'Please do not book this trip again. We are retrying automatically and our support team has been notified.',
-      'You will receive another message as soon as it is resolved. Your booking is not complete until then.',
-      b.test_mode ? '\nSANDBOX – simulated payment, no real ticket issued and no money charged.' : '',
-    ].join('\n');
-    await this.enqueue('booking_on_hold', b.customer_id, bookingId, `${b.test_mode ? 'Sandbox reservation' : 'Reservation'} held – payment not completed – ${b.reference}`, body);
+    const body = b.test_mode
+      ? [
+          `The simulated payment for sandbox test booking ${b.reference} could not be completed yet.`,
+          SANDBOX_HELD_TEXT,
+          'We are retrying automatically and our support team has been notified. You will receive another message as soon as it is resolved.',
+        ].join('\n')
+      : [
+          `Your reservation ${b.reference} is held with the airline, but we could not complete the payment yet.`,
+          'Please do not book this trip again. We are retrying automatically and our support team has been notified.',
+          'You will receive another message as soon as it is resolved. Your booking is not complete until then.',
+        ].join('\n');
+    await this.enqueue('booking_on_hold', b.customer_id, bookingId, b.test_mode ? `Sandbox test booking ${b.reference} – simulated payment not completed (no real reservation)` : `Reservation held – payment not completed – ${b.reference}`, body);
   }
 
   /** Decision A: automatic capture retries are exhausted; the booking is now with support. */
   async paymentNotCompleted(bookingId: string) {
     const b = await this.db.one<{ reference: string; customer_id: string; test_mode: boolean }>('SELECT reference, customer_id, test_mode FROM bookings WHERE id = $1', [bookingId]);
     if (!b) return;
-    const body = [
-      `We could not complete the payment for ${b.reference}, and your booking is not complete.`,
-      'Your reservation is still held with the airline. We have not cancelled it and we have not charged any other payment method.',
-      'Our support team will contact you to arrange the next step. Please do not book this trip again.',
-      b.test_mode ? '\nSANDBOX – simulated payment, no real ticket issued and no money charged.' : '',
-    ].join('\n');
+    const body = b.test_mode
+      ? [
+          `We could not complete the simulated payment for sandbox test booking ${b.reference}, and the test booking is not complete.`,
+          SANDBOX_HELD_TEXT,
+          'The test booking has not been cancelled and no other payment method has been tried. Our support team will contact you about the next step.',
+        ].join('\n')
+      : [
+          `We could not complete the payment for ${b.reference}, and your booking is not complete.`,
+          'Your reservation is still held with the airline. We have not cancelled it and we have not charged any other payment method.',
+          'Our support team will contact you to arrange the next step. Please do not book this trip again.',
+        ].join('\n');
     await this.enqueue('booking_payment_not_completed', b.customer_id, bookingId, `${b.test_mode ? 'Sandbox booking' : 'Booking'} ${b.reference} – payment not completed, support will contact you`, body);
   }
 
@@ -102,14 +115,14 @@ export class NotificationsService {
     );
     if (!b) return;
     const body = [
+      b.test_mode ? 'SANDBOX TEST BOOKING – mock flight provider and simulated payment. No real airline reservation exists, no real ticket was issued and no money was charged. References below are test references.' : '',
       headline,
       `Booking: ${b.reference} (id ${bookingId})`,
       `Status: ${b.status}`,
-      `Airline booking reference: ${b.provider_booking_ref ?? 'none'}`,
+      `${b.test_mode ? 'Test (mock provider) booking reference' : 'Airline booking reference'}: ${b.provider_booking_ref ?? 'none'}`,
       detail,
-      b.test_mode ? 'SANDBOX booking.' : '',
-    ].join('\n');
-    await this.enqueueTo('support_alert', supportEmail, bookingId, `[Support] ${headline} – ${b.reference}`, body);
+    ].filter(Boolean).join('\n');
+    await this.enqueueTo('support_alert', supportEmail, bookingId, `[Support]${b.test_mode ? ' [SANDBOX]' : ''} ${headline} – ${b.reference}`, body);
   }
 
   private async enqueue(kind: string, customerId: string, bookingId: string, subject: string, body: string) {

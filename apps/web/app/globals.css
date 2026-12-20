@@ -1,17 +1,23 @@
 @import "tailwindcss";
 
+/*
+ * Design tokens (Phase 2A.1). Every text colour meets WCAG AA (4.5:1) on paper, card and the
+ * soft tone backgrounds. `gold` is decorative only (lines, dots); text and buttons use `gold-ink`.
+ */
 @theme {
   --color-paper: #f7f4ee;
   --color-card: #ffffff;
   --color-ink: #0e1a2b;
   --color-ink-soft: #3d4a5c;
-  --color-muted: #6b7686;
+  --color-muted: #576170;
   --color-line: #e4ded2;
+  --color-line-strong: #c9c1b2;
   --color-gold: #b8873b;
+  --color-gold-ink: #7d5716;
   --color-gold-soft: #f3e8d4;
   --color-ok: #1f7a4d;
   --color-ok-soft: #e3f2ea;
-  --color-warn: #9a5b00;
+  --color-warn: #8a5100;
   --color-warn-soft: #fdf1dc;
   --color-bad: #b3261e;
   --color-bad-soft: #fbe7e5;
@@ -19,15 +25,28 @@
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 }
 
-html { background: var(--color-paper); color: var(--color-ink); }
+html { background: var(--color-paper); color: var(--color-ink); scroll-padding-top: 8rem; }
 body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
-:focus-visible { outline: 2px solid var(--color-gold); outline-offset: 2px; }
+:focus-visible { outline: 3px solid var(--color-gold-ink); outline-offset: 2px; border-radius: 6px; }
+input[type="checkbox"], input[type="radio"] { width: 1.125rem; height: 1.125rem; accent-color: var(--color-ink); flex-shrink: 0; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; } }
 
-@utility btn { @apply inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50; }
-@utility btn-primary { @apply inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 bg-ink text-paper hover:bg-ink-soft; }
-@utility btn-gold { @apply inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 bg-gold text-white hover:brightness-110; }
-@utility btn-ghost { @apply inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 border border-line bg-card text-ink hover:border-ink-soft; }
-@utility field { @apply w-full rounded-xl border border-line bg-card px-3.5 py-2.5 text-sm text-ink placeholder:text-muted focus:border-ink-soft focus:outline-none disabled:opacity-50; }
-@utility label { @apply mb-1 block text-xs font-semibold uppercase tracking-wide text-muted; }
+/* Buttons: one shape, three weights. 44px tall so they are easy to tap. */
+@utility btn-base { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50; }
+@utility btn-primary { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 bg-ink text-paper hover:bg-ink-soft; }
+@utility btn-gold { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 bg-gold-ink text-white hover:bg-ink; }
+@utility btn-ghost { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 border border-line-strong bg-card text-ink hover:border-ink-soft; }
+@utility btn-link { @apply inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-ink underline underline-offset-4 hover:text-gold-ink; }
+
+/* Forms */
+@utility field { @apply min-h-11 w-full rounded-xl border border-line-strong bg-card px-3.5 py-2.5 text-base text-ink placeholder:text-muted focus:border-ink focus:outline-none disabled:bg-paper disabled:text-muted sm:text-sm; }
+@utility label { @apply mb-1 block text-sm font-semibold text-ink; }
+@utility hint { @apply mt-1 block text-xs text-muted; }
+@utility field-error { @apply mt-1 block text-xs font-semibold text-bad; }
+@utility check-row { @apply flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-1 text-sm; }
+
+/* Surfaces and text */
 @utility card { @apply rounded-2xl border border-line bg-card; }
-@utility chip { @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium; }
+@utility chip { @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold; }
+@utility kicker { @apply text-xs font-semibold uppercase tracking-[0.18em] text-gold-ink; }
+@utility section-title { @apply font-display text-lg font-semibold; }

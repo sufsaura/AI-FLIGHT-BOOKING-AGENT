@@ -10,13 +10,19 @@ const TONE: Record<string, string> = {
   EXPIRED: 'bg-line text-ink-soft',
   CANCELLED: 'bg-line text-ink-soft',
 };
-const SHORT: Record<string, string> = {
+export const SHORT: Record<string, string> = {
   DRAFT: 'Passenger details needed', PRICED: 'Awaiting your approval', APPROVED: 'Processing', PAYMENT_AUTHORIZED: 'Processing',
-  ORDERING: 'Booking with airline', TICKETING_PENDING: 'Ticket being issued', ORDER_UNKNOWN: 'Checking with airline', PAYMENT_CAPTURE_PENDING: 'Payment not completed',
-  CONFIRMED: 'Confirmed', FAILED: 'Not booked', MANUAL_REVIEW: 'Support is reviewing', EXPIRED: 'Expired', CANCELLED: 'Cancelled',
+  ORDERING: 'Booking in progress', TICKETING_PENDING: 'Waiting for references', ORDER_UNKNOWN: 'Checking with airline', PAYMENT_CAPTURE_PENDING: 'Payment not completed',
+  CONFIRMED: 'Confirmed', FAILED: 'Not completed', MANUAL_REVIEW: 'Support is handling it', EXPIRED: 'Expired', CANCELLED: 'Cancelled',
+};
+
+/** Sandbox badges never mention a real airline or real ticket. */
+const SANDBOX_SHORT: Record<string, string> = {
+  CONFIRMED: 'Sandbox booking completed', ORDER_UNKNOWN: 'Checking sandbox booking', ORDERING: 'Sandbox booking in progress',
+  TICKETING_PENDING: 'Waiting for test reference', PAYMENT_CAPTURE_PENDING: 'Simulated payment not completed',
 };
 
 export function StatusBadge({ status, testMode = true }: { status: BookingStatus; testMode?: boolean }) {
-  const text = testMode && status === 'CONFIRMED' ? 'Sandbox booking completed' : SHORT[status] ?? status;
+  const text = (testMode && SANDBOX_SHORT[status]) || (SHORT[status] ?? status);
   return <span data-testid="status-badge" data-status={status} className={`chip ${TONE[status] ?? 'bg-gold-soft text-ink'}`}>{text}</span>;
 }

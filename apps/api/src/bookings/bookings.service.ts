@@ -6,6 +6,8 @@ import {
   type Money,
   type Offer,
   type PassengerInput,
+  SANDBOX_COMPLETED_TEXT,
+  SANDBOX_HELD_TEXT,
   sameMoney,
   statusLabel,
   TERMINAL_STATUSES,
@@ -261,7 +263,7 @@ export class BookingsService {
       if (err instanceof ProviderError && err.kind === 'ambiguous') {
         this.log.warn(`order for ${bookingId} is ambiguous; reconciliation will resolve it`);
         await this.repo.transition(bookingId, 'ORDERING', 'ORDER_UNKNOWN', { actor: 'system:orders', reason: 'provider_timeout' });
-        return { booking: await this.getForCustomer(customerId, bookingId), outcome: 'checking', message: 'We are confirming your booking with the airline. Please do not book again; we will update you shortly.' };
+        return { booking: await this.getForCustomer(customerId, bookingId), outcome: 'checking', message: b.test_mode ? 'We are confirming the result of your sandbox test booking. Please do not book again; we will update you shortly. No real airline reservation, no real ticket and no money charged.' : 'We are confirming your booking with the airline. Please do not book again; we will update you shortly.' };
       }
       const code = err instanceof ProviderError ? err.providerCode ?? err.kind : 'internal_error';
       await this.failAndRelease(bookingId, 'ORDERING', paymentId, `order_rejected:${code}`, 'The airline could not confirm this booking.');
@@ -295,7 +297,7 @@ export class BookingsService {
       return {
         outcome: 'payment_pending',
         message: sandbox
-          ? 'Your sandbox reservation is held, but the simulated payment could not be completed yet. Do not book again – we are retrying and support has been notified. No real ticket issued and no money charged.'
+          ? `Do not book again: the simulated payment could not be completed yet. ${SANDBOX_HELD_TEXT} We are retrying and support has been notified.`
           : 'Your reservation is held, but we could not complete the payment yet. Do not book again – we are retrying and our support team has been notified.',
       };
     }
@@ -310,7 +312,7 @@ export class BookingsService {
       await this.notifications.bookingConfirmed(bookingId);
       return {
         outcome: 'confirmed',
-        message: sandbox ? 'Sandbox booking completed. Simulated payment successful. No real ticket issued and no money charged.' : 'Your booking is confirmed and ticketed.',
+        message: sandbox ? SANDBOX_COMPLETED_TEXT : 'Your booking is confirmed and ticketed.',
       };
     }
     await this.repo.transition(bookingId, from, 'TICKETING_PENDING', { actor: 'system:orders', reason: 'awaiting_tickets', set });
@@ -393,7 +395,11 @@ export class BookingsService {
               actor: 'system:reconcile',
               reason: 'capture_retries_exhausted',
               detail: { attempts },
-              set: { failure_reason: 'Payment has not completed. Your reservation is still held with the airline; our support team will contact you. Please do not book again.' },
+              set: {
+                failure_reason: b.test_mode
+                  ? `Payment has not completed. ${SANDBOX_HELD_TEXT} Our support team will contact you.`
+                  : 'Payment has not completed. Your reservation is still held with the airline; our support team will contact you. Please do not book again.',
+              },
             });
             await this.notifications.paymentNotCompleted(bookingId);
             await this.notifications.supportAlert(bookingId, this.config.SUPPORT_EMAIL, 'ACTION REQUIRED: capture still failing after all retries', `Capture attempts recorded: ${attempts}. Policy (Decision A): the airline order is kept and has NOT been cancelled, and no other payment method has been tried. Contact the customer; any alternative payment or cancellation is handled by authorised support under the airline and provider rules.`);

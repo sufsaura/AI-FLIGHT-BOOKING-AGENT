@@ -210,6 +210,18 @@ describe('failure matrix', () => {
     expect(pay.rows).toEqual([{ status: 'AUTHORIZED', capture_attempts: 6 }]); // one payment, never voided automatically
     const orders = await h.pool.query(`SELECT count(*)::int AS n FROM booking_events WHERE booking_id = $1 AND reason = 'order_requested'`, [bookingId]);
     expect(orders.rows[0].n).toBe(1); // no duplicate airline booking
+
+    // Phase 2A.1 correction: a sandbox booking is never described as a real airline reservation or ticket.
+    expect(b.body.testMode).toBe(true);
+    const REAL_CLAIM = /held with the airline|reservation is still held|your reservation|ticketed|e-ticket/i;
+    const texts = [r.body.message, r.body.booking.statusLabel, b.body.statusLabel, b.body.failureReason];
+    const mail = await h.pool.query('SELECT subject, body FROM outbox WHERE booking_id = $1', [bookingId]);
+    for (const row of mail.rows) texts.push(row.subject, row.body);
+    for (const t of texts) expect(t).not.toMatch(REAL_CLAIM);
+    expect(b.body.failureReason).toMatch(/held only in the sandbox\. No real airline reservation has been made, no real ticket has been issued and no money has been charged/);
+    const customerMail = mail.rows.filter((x) => !String(x.subject).startsWith('[Support]'));
+    for (const row of customerMail) expect(row.body).toMatch(/No real airline reservation has been made/);
+    for (const row of mail.rows.filter((x) => String(x.subject).startsWith('[Support]'))) expect(row.body).toMatch(/^SANDBOX TEST BOOKING .*No real airline reservation exists/);
   });
 
   it('capture recovers on an automatic retry: completed, confirmation sent once', async () => {
