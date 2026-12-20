@@ -20,7 +20,7 @@ function List() {
   }, []);
   const all = items ?? [];
   const groups: Array<{ key: string; title: string; note: string; tone: string; list: BookingView[] }> = [
-    { key: 'attention', title: 'Needs attention', tone: 'text-warn', note: 'Payment not completed or still being checked. Do not book these trips again; open a booking to see what happens next.', list: all.filter((b) => ATTENTION.includes(b.status)) },
+    { key: 'attention', title: 'Needs attention', tone: 'text-warn', note: 'Simulated payment not completed or still being checked. These test bookings are held only in the sandbox: no real airline reservation, no real ticket and no money charged. Do not book these trips again; open a booking to see what happens next.', list: all.filter((b) => ATTENTION.includes(b.status)) },
     { key: 'done', title: 'Completed sandbox bookings', tone: 'text-ok', note: 'Simulated payment successful. No real ticket issued and no money charged.', list: all.filter((b) => b.status === 'CONFIRMED') },
     { key: 'progress', title: 'In progress', tone: 'text-ink-soft', note: 'Not booked or charged yet. Continue to add passengers or approve.', list: all.filter((b) => !ATTENTION.includes(b.status) && !CLOSED.includes(b.status) && b.status !== 'CONFIRMED') },
     { key: 'closed', title: 'Not completed', tone: 'text-ink-soft', note: 'Declined, expired or cancelled. Nothing was charged.', list: all.filter((b) => CLOSED.includes(b.status)) },

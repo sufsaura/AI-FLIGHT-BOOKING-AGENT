@@ -4,9 +4,9 @@ import { Notice } from '@/components/ui';
 
 const STEPS = [
   { t: 'Tell us your trip', d: 'Type it in plain words to the assistant, or fill in the search form: route, dates, passengers and cabin.' },
-  { t: 'Compare the options', d: 'See the total price, times, stops, baggage and fare rules for each flight, exactly as the airline offer states them.' },
+  { t: 'Compare the options', d: 'See the total price, times, stops, baggage and fare rules for each flight, exactly as the sandbox (mock) flight provider returns them.' },
   { t: 'Add passengers securely', d: 'Enter names and passport details in the secure form, never in the chat. Sensitive details are encrypted and shown masked.' },
-  { t: 'Review and approve', d: 'We re-check the price with the airline. Nothing is booked or paid until you review the summary and approve it yourself.' },
+  { t: 'Review and approve', d: 'We re-check the price with the flight provider. Nothing is booked or paid until you review the summary and approve it yourself.' },
 ];
 
 export default function Home() {
@@ -60,7 +60,7 @@ export default function Home() {
           <h2 className="section-title">You stay in control</h2>
           <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-ink-soft">
             <li>The assistant can never approve, pay for or cancel a booking.</li>
-            <li>Every price shown comes from the airline offer, and is checked again before payment.</li>
+            <li>Every price shown comes from the flight provider’s offer (a mock provider in this sandbox), and is checked again before payment.</li>
             <li>If the price changes, nothing is charged and you approve the new price yourself.</li>
           </ul>
         </div>

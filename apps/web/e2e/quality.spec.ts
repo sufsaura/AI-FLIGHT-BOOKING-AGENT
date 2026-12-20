@@ -69,12 +69,40 @@ test('completed sandbox booking uses the exact wording everywhere and is grouped
   await expect(page.getByTestId('e-ticket')).toContainText('Test ticket reference (not a real ticket)');
   await expect(page.getByTestId('e-ticket')).not.toContainText(/E-ticket|Airline reference/);
   await expect(page.getByRole('button', { name: 'Print sandbox receipt' })).toBeVisible();
+  await expect(page.getByTestId('timeline')).toContainText('Sandbox booking completed');
+  await expect(page.getByTestId('timeline')).not.toContainText(/ticketed/i);
+  await expect(page.locator('main')).not.toContainText(/held with the airline|e-ticket|ticketed/i);
   const ref = (await page.getByText(/AFB-[A-Z0-9]{6}/).first().textContent())!.match(/AFB-[A-Z0-9]{6}/)![0];
   await page.getByRole('link', { name: 'My bookings' }).first().click();
   const done = page.locator('[data-testid="booking-list"][data-group="done"]');
   await expect(done).toContainText(ref);
   await expect(page.getByRole('heading', { name: /Completed sandbox bookings/ })).toBeVisible();
   await expect(page.locator('[data-testid="booking-list"][data-group="attention"]')).toHaveCount(0);
+});
+
+const REAL_CLAIM = /held with the airline|reservation is still held|your reservation|ticketed|e-ticket/i;
+
+test('payment not completed: the test booking is held only in the sandbox, never by a real airline', async ({ page }) => {
+  await signIn(page, `e2e.held.${Date.now()}@example.com`, SEARCH);
+  await page.getByTestId('offer-card').first().getByRole('button', { name: /^Select/ }).click();
+  await page.getByRole('button', { name: 'Fill with sample test passengers' }).click();
+  await page.getByRole('button', { name: 'Continue to review' }).click();
+  await page.getByLabel(/Test card · capture fails/).check();
+  await page.getByLabel('I approve').check();
+  await page.getByTestId('approve-button').click();
+  await expect(page.getByTestId('status-badge')).toHaveAttribute('data-status', 'PAYMENT_CAPTURE_PENDING');
+  const msg = page.getByTestId('status-message');
+  await expect(msg).toContainText('held only in the sandbox');
+  await expect(msg).toContainText('No real airline reservation has been made, no real ticket has been issued and no money has been charged.');
+  await expect(msg).toContainText('Do not create another booking for this trip');
+  await expect(page.locator('main')).not.toContainText(REAL_CLAIM);
+  await page.getByRole('link', { name: 'My bookings' }).first().click();
+  const attention = page.locator('[data-testid="booking-list"][data-group="attention"]');
+  await expect(attention).toBeVisible();
+  await expect(page.locator('main')).toContainText('held only in the sandbox');
+  await expect(page.locator('main')).not.toContainText(REAL_CLAIM);
+  await page.goto('/support');
+  await expect(page.locator('main')).not.toContainText(REAL_CLAIM);
 });
 
 test('assistant says it is offline, asks a follow-up and remembers the answer', async ({ page }) => {

@@ -20,35 +20,36 @@ const PAYMENT_TEXT: Record<string, [real: string, sandbox: string]> = {
 
 type Panel = { tone: 'ok' | 'info' | 'warn' | 'bad'; title: string; steps?: React.ReactNode[] };
 
+const SANDBOX_HELD = 'This test booking is held only in the sandbox. No real airline reservation has been made, no real ticket has been issued and no money has been charged.';
+
 /** What the customer needs to know and do for each booking state. */
 function panelFor(b: BookingView): Panel {
   const sb = b.testMode;
-  const noDup = <><b>Do not book this trip again.</b> A second booking would create a duplicate reservation.</>;
+  const noDup = sb
+    ? <><b>Do not create another booking for this trip</b> while this test booking is being checked. A second booking would create a duplicate.</>
+    : <><b>Do not book this trip again.</b> A second booking would create a duplicate reservation.</>;
   switch (b.status) {
     case 'CONFIRMED':
       return { tone: 'ok', title: sb ? 'Sandbox booking completed' : 'Booking confirmed', steps: sb ? ['This is a test booking for demonstration only. It cannot be used to travel.'] : undefined };
     case 'PAYMENT_CAPTURE_PENDING':
-      return {
-        tone: 'warn', title: 'Payment not completed. Your reservation is still held.',
-        steps: [noDup, `We are retrying the ${sb ? 'simulated ' : ''}payment automatically. This page updates by itself.`, 'Our support team has been notified and will contact you if the payment cannot be completed.'],
-      };
+      return sb
+        ? { tone: 'warn', title: 'Simulated payment not completed. Test booking held in the sandbox only.', steps: [SANDBOX_HELD, noDup, 'We are retrying the simulated payment automatically. This page updates by itself.', 'Our support team has been notified and will contact you if it cannot be completed.'] }
+        : { tone: 'warn', title: 'Payment not completed. Your reservation is still held.', steps: [noDup, 'We are retrying the payment automatically. This page updates by itself.', 'Our support team has been notified and will contact you if the payment cannot be completed.'] };
     case 'MANUAL_REVIEW': {
       const unpaid = !b.payment || b.payment.status !== 'CAPTURED';
-      return unpaid
-        ? {
-            tone: 'warn', title: 'Payment not completed. Our support team is handling this booking.',
-            steps: [noDup, 'Your reservation is still held. It has not been cancelled.', 'No other payment method will be tried automatically. A member of our support team will contact you about how to complete or cancel it.'],
-          }
-        : { tone: 'warn', title: 'Our support team is reviewing this booking', steps: [noDup, 'We will contact you with the next steps.'] };
+      if (!unpaid) return { tone: 'warn', title: sb ? 'Our support team is reviewing this sandbox test booking' : 'Our support team is reviewing this booking', steps: [...(sb ? [SANDBOX_HELD] : []), noDup, 'We will contact you with the next steps.'] };
+      return sb
+        ? { tone: 'warn', title: 'Simulated payment not completed. Our support team is handling this sandbox test booking.', steps: [SANDBOX_HELD, noDup, 'The test booking has not been cancelled, and no other payment method will be tried automatically. A member of our support team will contact you about the next step.'] }
+        : { tone: 'warn', title: 'Payment not completed. Our support team is handling this booking.', steps: [noDup, 'Your reservation is still held. It has not been cancelled.', 'No other payment method will be tried automatically. A member of our support team will contact you about how to complete or cancel it.'] };
     }
     case 'ORDER_UNKNOWN':
-      return { tone: 'warn', title: sb ? 'Checking the sandbox booking' : 'Checking with the airline', steps: [noDup, 'We are confirming the result automatically. This page updates by itself.'] };
+      return { tone: 'warn', title: sb ? 'Checking the sandbox test booking' : 'Checking with the airline', steps: [...(sb ? [SANDBOX_HELD] : []), noDup, 'We are confirming the result automatically. This page updates by itself.'] };
     case 'TICKETING_PENDING':
-      return { tone: 'info', title: sb ? 'Sandbox booking created, waiting for test references' : 'Booked, waiting for ticket numbers', steps: ['This page updates by itself. You do not need to do anything.'] };
+      return { tone: 'info', title: sb ? 'Sandbox booking created, waiting for the test reference' : 'Booked, waiting for ticket numbers', steps: [...(sb ? ['No real airline reservation, no real ticket and no money charged.'] : []), 'This page updates by itself. You do not need to do anything.'] };
     case 'APPROVED': case 'PAYMENT_AUTHORIZED': case 'ORDERING':
-      return { tone: 'info', title: 'Processing your booking', steps: ['This usually takes a few seconds. Please do not book again while it is processing.'] };
+      return { tone: 'info', title: sb ? 'Processing your sandbox test booking' : 'Processing your booking', steps: ['This usually takes a few seconds. Please do not book again while it is processing.'] };
     case 'FAILED':
-      return { tone: 'info', title: sb ? 'Sandbox booking not completed' : 'Booking not completed', steps: ['You have not been charged.', <><Link className="underline" href="/search">Search again</Link> to choose another flight.</>] };
+      return { tone: 'info', title: sb ? 'Sandbox booking not completed' : 'Booking not completed', steps: [sb ? 'No money was charged and no real reservation was made.' : 'You have not been charged.', <><Link className="underline" href="/search">Search again</Link> to choose another flight.</>] };
     case 'EXPIRED':
       return { tone: 'info', title: 'This booking expired', steps: ['Prices are only held for a short time. Nothing was charged.', <><Link className="underline" href="/search">Search again</Link> for current prices.</>] };
     case 'DRAFT': case 'PRICED':
@@ -59,10 +60,29 @@ function panelFor(b: BookingView): Panel {
 }
 
 const sentence = (s: string) => { const t = s.toLowerCase().replace(/_/g, ' '); return t[0]!.toUpperCase() + t.slice(1); };
-/** Sandbox history must not read like real ticketing or real payments. */
-const sandboxEvent = (t: string) =>
-  t.replace(/^Ticketed$/, 'Sandbox booking completed (no real ticket)').replace(/ticket(s)? issued/i, 'test reference$1 created')
-    .replace(/^Payment (authorized|captured)/, 'Simulated payment $1').replace(/^Capture/, 'Simulated payment capture');
+/** Sandbox history wording: never real ticketing, real airline orders or real payments. */
+const SANDBOX_EVENT: Record<string, string> = {
+  offer_selected: 'Test flight selected', passengers_saved: 'Passengers saved', revalidated: 'Price re-checked with the mock provider',
+  customer_approved: 'You approved the simulated payment', payment_authorized: 'Simulated payment authorised (no money charged)',
+  order_requested: 'Sandbox booking requested from the mock provider', ticketed: 'Sandbox booking completed',
+  awaiting_tickets: 'Waiting for the test ticket reference', capture_failed_after_order: 'Simulated payment could not be completed',
+  capture_retries_exhausted: 'Simulated payment still not completed; passed to support', provider_timeout: 'Mock provider did not answer in time; checking',
+  payment_declined: 'Simulated payment declined (no money charged)', price_changed_on_revalidation: 'Price changed; approval needed again',
+  price_changed_before_payment: 'Price changed before payment; nothing charged', offer_no_longer_available: 'Test flight no longer available',
+  captured_but_order_missing: 'Sandbox booking not found after payment; passed to support',
+};
+function eventLabel(reason: string | null, status: string, sandbox: boolean): string {
+  if (sandbox) {
+    if (reason) {
+      const key = reason.split(/[:;]/)[0]!;
+      if (SANDBOX_EVENT[key]) return SANDBOX_EVENT[key]!;
+      if (key.startsWith('order_')) return 'Mock provider could not complete the sandbox booking';
+      return sentence(key).replace(/ticket(s|ed)?/gi, 'test reference').replace(/airline/gi, 'mock provider');
+    }
+    return status === 'CONFIRMED' ? 'Sandbox booking completed' : SHORT[status] ?? sentence(status);
+  }
+  return reason ? sentence(reason) : SHORT[status] ?? sentence(status);
+}
 
 function Detail() {
   const { id } = useParams<{ id: string }>();
@@ -150,7 +170,7 @@ function Detail() {
           <section className="card p-4 text-sm sm:p-5" aria-labelledby="hist">
             <h2 id="hist" className="section-title mb-3">History</h2>
             <ol className="space-y-1.5 border-l border-line pl-4" data-testid="timeline">
-              {b.timeline.map((e, i) => <li key={i}><span className="text-muted">{dateTime(e.at)}</span> · {((t: string) => (b.testMode ? sandboxEvent(t) : t))(e.reason ? sentence(e.reason) : SHORT[e.status] ?? sentence(e.status))}</li>)}
+              {b.timeline.map((e, i) => <li key={i}><span className="text-muted">{dateTime(e.at)}</span> · {eventLabel(e.reason, e.status, b.testMode)}</li>)}
             </ol>
           </section>
         </div>

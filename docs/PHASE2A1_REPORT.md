@@ -2,7 +2,7 @@
 
 Branch: `phase2a1/product-quality-experience`, created from the Phase 2A branch `phase2a/zero-cost-ai-booking-evidence`. The Phase 1 and Phase 2A branches were not changed.
 Evidence folder: project files `phase2a1-evidence/`.
-Status: **submitted for ChatGPT's technical review and Sufiyan's founder approval. This phase is not declared accepted.**
+Status: **corrections from the founder review of 20 Dec 2026 applied (section 11). Submitted for final founder review. This phase is not declared accepted.**
 
 ## 1. Objective and scope
 
@@ -65,8 +65,8 @@ All tests ran locally against the offline assistant, the mock provider and the s
 | Lint (`pnpm lint`, zero warnings allowed) | Pass |
 | Typecheck (all packages) | Pass |
 | Shared package tests | 8 of 8 pass |
-| API tests (vitest, real PostgreSQL) | 69 of 69 pass. This includes 3 new tests: route direction, the offline help and guidance replies, and multi-turn clarification. |
-| Browser e2e (Playwright) | 10 of 10 pass. The 4 existing tests are unchanged.<br>The 6 new tests cover:<br>• search-form validation;<br>• the passenger error summary and masked review;<br>• the exact completion wording and history grouping;<br>• the offline assistant's follow-up question;<br>• the skip link and focus;<br>• no overflow at 360 px. |
+| API tests (vitest, real PostgreSQL) | 69 of 69 pass. The capture-failure test now also checks that no customer email, support alert, status or message for a sandbox booking claims a real airline reservation or ticket. This includes 3 new tests: route direction, the offline help and guidance replies, and multi-turn clarification. |
+| Browser e2e (Playwright) | 11 of 11 pass. The 4 existing tests are unchanged.<br>The 7 new tests cover:<br>• search-form validation;<br>• the passenger error summary and masked review;<br>• the exact completion wording, history grouping and no "Ticketed";<br>• payment not completed: held in the sandbox only, never by a real airline;<br>• the offline assistant's follow-up question;<br>• the skip link and focus;<br>• no overflow at 360 px. |
 | Phase 1 founder demo regression (`demo/founder.demo.ts`) | 12 of 12 pass |
 | Phase 2A AI journey (`demo/phase2a.demo.ts`) | 3 of 3 pass |
 | Layout and accessibility audit | 0 findings across 39 page views |
@@ -99,6 +99,7 @@ The full output is in `tests/security-checks-output.txt`. No security control, t
 - Some text appears both in a status panel and in its bullet list (for example the manual-review explanation repeats "do not book again"). This is deliberate for emphasis but could be tightened after review.
 - The approval expiry time is shown in the browser's local time.
 - The "Safar" brand remains a placeholder.
+- Pre-existing worker limit (Phase 1 code): payment retries can be skipped when more than 100 unfinished bookings are waiting. See section 11; not changed in this phase.
 
 ## 8. Dependency and spending confirmation
 
@@ -121,3 +122,82 @@ For Sufiyan to decide:
 1. **Usability check with real people.** Ask 3 to 5 people to complete the sandbox journey on their phones and note where they hesitate. This is zero cost and gives the best input before any live integration.
 2. **When budget is approved, the authorised live-integration phase.** This was previously listed as Decision B: Anthropic API behind `AI_LIVE_CALLS_AUTHORIZED`, then the Duffel sandbox. The offline assistant's limits in section 7 are the main reason to consider the live model.
 3. **Arabic language and right-to-left layout** for the UAE market, which the new shared styles make easier.
+
+## 11. Corrections after the founder review (20 Dec 2026)
+
+This was a narrowly scoped wording correction. There are no new features, no architectural changes and no new dependencies. All booking, approval, payment and security controls are unchanged.
+
+### Issue 1: "Your reservation is still held (with the airline)"
+
+**Problem:** the wording suggested that a real airline was holding a reservation. In this build the flight provider is a mock.
+
+**Fix:** one shared sandbox sentence, `SANDBOX_HELD_TEXT` in `packages/shared/src/booking.ts`:
+> This test booking is held only in the sandbox. No real airline reservation has been made, no real ticket has been issued and no money has been charged. Please do not create another booking for this trip while this test booking is being checked.
+
+It is now used on every surface, for sandbox bookings only:
+
+| Surface | Change |
+|---|---|
+| Payment-not-completed screen | Title "Simulated payment not completed. Test booking held in the sandbox only.", followed by the sentence above and "Do not create another booking for this trip while this test booking is being checked". |
+| Manual-review screen | Title "Simulated payment not completed. Our support team is handling this sandbox test booking.", followed by the sentence above. It also says the test booking has not been cancelled and no other payment method will be tried. |
+| Booking details | Status labels (`SANDBOX_STATUS_LABEL`), the stored failure reason, and the "checking" and approve API messages. |
+| Booking history | "Needs attention" group note and the sandbox status badges ("Simulated payment not completed", "Checking sandbox booking"). |
+| Customer emails | "Payment not completed (on hold)", "payment not completed (retries exhausted)" and "booking not completed". |
+| Support notifications | Every sandbox support alert now starts with "SANDBOX TEST BOOKING – mock flight provider and simulated payment. No real airline reservation exists…", and the subject is tagged [SANDBOX]. |
+| Help and FAQ | The "Payment not completed" answer was rewritten. "With the airline" was removed from the general answers. |
+| Other wording | The test-card hint on the review page, and the homepage and price-check wording ("flight provider", "a mock provider in this sandbox"). |
+
+The live-mode wording is kept only for a future, separately authorised live phase. It is never shown in this build, because every booking is a sandbox booking.
+
+### Issue 2: "Ticketed" in the booking history
+
+**Cause:** the history converted internal event keys directly into text, so the key `ticketed` became "Ticketed".
+
+**Fix:** sandbox history now uses an explicit label for every event, for example:
+- "Sandbox booking completed"
+- "Sandbox booking requested from the mock provider"
+- "Simulated payment authorised (no money charged)"
+- "Price re-checked with the mock provider"
+
+Any unknown event key has "ticket" and "airline" replaced. The receipt keeps "Test ticket reference (not a real ticket)".
+
+### Files changed in this correction
+
+| File | Change |
+|---|---|
+| `packages/shared/src/booking.ts` | `SANDBOX_HELD_TEXT`; sandbox status labels |
+| `apps/api/src/bookings/bookings.service.ts` | Sandbox failure reason, "checking" message and capture-pending message |
+| `apps/api/src/notifications/notifications.service.ts` | Sandbox customer emails and support-alert header |
+| `apps/web/app/bookings/[id]/page.tsx` | Sandbox status panels; explicit sandbox history labels |
+| `apps/web/app/bookings/page.tsx` | "Needs attention" note |
+| `apps/web/components/status-badge.tsx` | Sandbox badge labels |
+| `apps/web/app/support/page.tsx` | FAQ answers |
+| `apps/web/app/book/[id]/page.tsx` | Test-card hint and price-check button text |
+| `apps/web/app/page.tsx` | "Flight provider (mock)" wording |
+| `apps/api/src/bookings/booking-flow.test.ts`, `apps/web/e2e/quality.spec.ts` | New checks |
+
+### Verification
+
+All runs were on a fresh local database (`afb_p2a1`):
+- lint, typecheck, and shared 8/8 and API 69/69 tests;
+- browser tests 11/11;
+- S1–S9 security checks;
+- Phase 2A journey 3/3;
+- Phase 1 regression 12/12;
+- layout and accessibility audit 0 findings.
+
+The first Phase 1 regression attempt had 2 failures (B4, B5). The web server was unreachable for part of that run, so the test could not set the mock scenario. The output is kept as `tests/phase1-regression-output-run1-web-unreachable.txt`. The immediate re-run passed 12/12.
+
+The wording search and how each remaining match is classified are in `wording-search.txt`. Every remaining match is a live-mode branch that is never shown in this build, an internal code key or test id, or a sentence that uses the word only to deny it.
+
+### Finding for the founder's decision (not changed)
+
+During the first journey run, the payment-retry step stalled. The cause is pre-existing Phase 1 code: the background worker processes the 100 oldest unfinished bookings per round. When more than 100 abandoned drafts build up (as in the long-used local evidence database, which had 112), bookings waiting for a payment retry are skipped. They then never reach the support-review step.
+
+This is outside this correction's scope, so I did not change it. The fix is small (process payment-critical states first, or per state). I recommend it as a separate approved task, because Decision A depends on retries reaching support review.
+
+### Spending and integrations
+
+- AED 0 spent.
+- No new dependencies; the lockfile is unchanged.
+- No live Claude, Duffel, payment gateway, real passenger data, ticketing or deployment.

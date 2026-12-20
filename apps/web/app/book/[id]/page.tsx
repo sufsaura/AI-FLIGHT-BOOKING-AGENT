@@ -36,7 +36,7 @@ const TEST_CARDS = [
   { token: 'sim_card_ok', label: 'Test card · approves', hint: 'The booking completes.' },
   { token: 'sim_card_declined', label: 'Test card · declined', hint: 'The bank says no. Nothing is booked or charged.' },
   { token: 'sim_card_auth_timeout', label: 'Test card · slow bank', hint: 'The payment check times out, then recovers.' },
-  { token: 'sim_card_capture_fails', label: 'Test card · capture fails', hint: 'Reservation held, payment not completed, support alerted.' },
+  { token: 'sim_card_capture_fails', label: 'Test card · capture fails', hint: 'Test booking held in the sandbox only, simulated payment not completed, support alerted.' },
   { token: 'sim_card_capture_recovers', label: 'Test card · capture recovers', hint: 'Payment fails once, then succeeds on an automatic retry.' },
 ];
 
@@ -302,7 +302,7 @@ function Book() {
             ))}
             {pax.some((p) => p.existingId) && <p className="text-sm text-ink-soft" data-testid="edit-hint">Fields marked “Unchanged” keep the details you entered before. To change a passport, type the full passport number, country and expiry again.</p>}
             <p className="text-sm text-ink-soft">Passport, email and phone are encrypted when saved and shown masked afterwards. They are deleted 30 days after the trip.</p>
-            <button className="btn-primary w-full sm:w-auto" disabled={busy}>{busy ? 'Checking the price with the airline…' : 'Continue to review'}</button>
+            <button className="btn-primary w-full sm:w-auto" disabled={busy}>{busy ? 'Checking the latest price…' : 'Continue to review'}</button>
           </form>
         )}
 
